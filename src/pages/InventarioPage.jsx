@@ -2392,7 +2392,7 @@ function InventarioPage() {
                         </p>
                         <div className="inv-modal-footer" style={{ justifyContent: 'center', marginTop: '2rem' }}>
                             <Button variant="secondary" onClick={() => setQrModal({ open: false, item: null })}>Cerrar</Button>
-                            <BotonImprimir documento={() => documentoEtiquetaQR(datosQR())} titulo={`QR ítem ${qrModal.item.id}`} imprimirLocal={handlePrintQR}>Imprimir QR</BotonImprimir>
+                            <BotonImprimir documento={() => documentoEtiquetaQR(datosQR())} titulo={`QR ítem ${qrModal.item.id}`} imprimirLocal={handlePrintQR} paginas={1}>Imprimir QR</BotonImprimir>
                         </div>
                     </div>
                 </div>,

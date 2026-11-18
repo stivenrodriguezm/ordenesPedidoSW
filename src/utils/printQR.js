@@ -5,6 +5,13 @@
 /** Construye el contenido de la etiqueta dentro del documento `doc`. */
 export const construirEtiquetaQR = (doc, { svg, id, nombre }) => {
   doc.title = 'Imprimir QR';
+  // Como todo en la plataforma, en hoja carta (2026-11-18).
+  if (!doc.getElementById('qr-pagina')) {
+    const pagina = doc.createElement('style');
+    pagina.id = 'qr-pagina';
+    pagina.textContent = '@page { size: letter portrait; margin: 12mm; } html, body { margin: 0; }';
+    doc.head.appendChild(pagina);
+  }
   const body = doc.body;
   body.style.cssText = 'display:flex;justify-content:center;align-items:center;height:100vh;margin:0;font-family:sans-serif;';
 

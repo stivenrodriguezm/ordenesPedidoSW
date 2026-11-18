@@ -1,16 +1,22 @@
 /* Encima de cualquier ventana desde la que se imprima (algunas, como el QR de inventario, usan z-index propio). */
 .ds-modal-overlay:has(> .bi-modal) { z-index: 13000; }
 
+.bi-documento { margin: 0 0 0.9rem; color: var(--text-secondary); font-size: var(--fs-sm); }
 .bi-opciones { display: grid; gap: 0.6rem; }
+/* Cada opción es un botón: un clic imprime ahí. */
 .bi-opcion {
-  display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.8rem 0.9rem; cursor: pointer;
+  display: flex; align-items: flex-start; gap: 0.75rem; width: 100%; padding: 0.9rem 1rem; cursor: pointer;
   border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface);
-  transition: border-color var(--t-fast), background var(--t-fast);
+  color: inherit; font: inherit; text-align: left;
+  transition: border-color var(--t-fast), background var(--t-fast), box-shadow var(--t-fast);
 }
-.bi-opcion:hover { border-color: var(--border-strong); }
-.bi-opcion.is-activa { border-color: var(--accent-borde); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-borde); }
-.bi-opcion input { margin-top: 0.2rem; accent-color: var(--accent); }
-.bi-opcion__icono { margin-top: 0.15rem; color: var(--accent-texto); flex-shrink: 0; }
+button.bi-opcion:hover:not(:disabled) { border-color: var(--accent-borde); background: var(--accent-soft); }
+button.bi-opcion:focus-visible { outline: none; border-color: var(--accent-borde); box-shadow: 0 0 0 3px var(--accent-soft); }
+button.bi-opcion:disabled { cursor: not-allowed; opacity: 0.6; }
+.bi-opcion.is-inactiva { cursor: default; background: var(--surface-muted); border-style: dashed; }
+.bi-opcion.is-inactiva .bi-opcion__icono { color: var(--text-muted); }
+.bi-opcion__icono { margin-top: 0.15rem; color: var(--accent-texto); flex-shrink: 0; width: 1.1rem; height: 1.1rem; }
+.bi-nota { color: var(--text) !important; }
 .bi-opcion span { display: grid; gap: 0.15rem; min-width: 0; }
 .bi-opcion strong { color: var(--text); font-size: var(--fs-md); }
 .bi-opcion small { color: var(--text-secondary); font-size: var(--fs-sm); }
@@ -22,7 +28,7 @@
 .bi-conexion.is-en-linea { color: var(--success); }
 .bi-conexion.is-en-linea::before { background: var(--success); }
 
-.bi-copias { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
+.bi-copias { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
 .bi-copias label { font-weight: 600; color: var(--text); font-size: var(--fs-sm); }
 .bi-copias input {
   width: 4rem; padding: 0.4rem 0.5rem; text-align: center; border: 1px solid var(--border-strong);
@@ -34,7 +40,8 @@
 .bi-error { color: var(--danger); font-size: var(--fs-sm); margin: 0.9rem 0 0; }
 
 .bi-estado { display: flex; gap: 0.85rem; align-items: flex-start; }
-.bi-estado > svg, .bi-girando { flex-shrink: 0; width: 1.6rem; height: 1.6rem; margin-top: 0.1rem; }
+.bi-estado > svg, .bi-estado > .bi-girando { flex-shrink: 0; width: 1.6rem; height: 1.6rem; margin-top: 0.1rem; }
+.bi-opcion .bi-girando { border-width: 2px; }
 .bi-estado strong { font-size: var(--fs-lg); color: var(--text); }
 .bi-estado p { margin: 0.3rem 0 0; color: var(--text-secondary); }
 .bi-estado--impreso > svg { color: var(--success); }

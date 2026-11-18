@@ -123,7 +123,7 @@ const CotizacionPrintModal = ({ open, onClose, items, cliente, vendedorNombre, f
             <span className="rpm-paper">Carta · {hojas} hoja{hojas === 1 ? '' : 's'}</span>
           </div>
           <Button variant="secondary" onClick={onClose}>Cerrar</Button>
-          <BotonImprimir documento={() => html} titulo={`Cotización ${folio || ''}`} imprimirLocal={handlePrint} disabled={!items?.length || !lista} />
+          <BotonImprimir documento={() => html} titulo={`Cotización ${folio || ''}`} imprimirLocal={handlePrint} paginas={hojas} disabled={!items?.length || !lista} />
         </>
       }
     >

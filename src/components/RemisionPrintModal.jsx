@@ -176,7 +176,7 @@ const RemisionPrintModal = ({ open, onClose, remision, closeLabel = 'Cerrar' }) 
                     <Button variant="secondary" icon={FaImage} onClick={handleDescargarPng} disabled={!lista} loading={descargando}>
                         Descargar PNG
                     </Button>
-                    <BotonImprimir documento={() => html} titulo={`Remisión ${numeroRemision(remision?.id)}`} imprimirLocal={handlePrint} disabled={!lista} />
+                    <BotonImprimir documento={() => html} titulo={`Remisión ${numeroRemision(remision?.id)}`} imprimirLocal={handlePrint} paginas={hojas} disabled={!lista} />
                 </>
             )}
         >
