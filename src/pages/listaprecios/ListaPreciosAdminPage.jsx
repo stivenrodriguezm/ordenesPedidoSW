@@ -1125,7 +1125,9 @@ function GrupoReferencias({ grupo, modo, busqueda, notify, onDuplicada, children
     }
     setAbierto(!abierto); setMontado(true);
   };
-  const proveedores = new Set(grupo.referencias.map(r => r.proveedor ?? r.proveedor_nombre)).size;
+  // (2026-12-03) Los nombres, no solo cuántos: así se ve que la referencia ya está con el nuevo proveedor.
+  const nombresProveedores = [...new Map(grupo.referencias.map(r => [r.proveedor ?? r.proveedor_nombre, r.proveedor_nombre || 'Sin proveedor'])).values()];
+  const proveedores = nombresProveedores.length;
   const filasSub = subcategoriasReferencia(grupo.referencias);
   const subcategorias = filasSub.length;
   const hasPermission = usePermissions();
@@ -1147,7 +1149,7 @@ function GrupoReferencias({ grupo, modo, busqueda, notify, onDuplicada, children
       onDuplicada={ref => { setDuplicando(false); onDuplicada?.(ref); }} />}
     <button type="button" className="lp-grupo-cabecera" onClick={cambiar} aria-expanded={abierto} aria-label={`${abierto ? 'Contraer' : 'Expandir'} ${modo === 'referencia' ? 'referencia' : 'proveedor'} ${grupo.nombre}`}>
       <FaLayerGroup aria-hidden="true" /><strong>{modo === 'referencia' ? `Referencia · ${grupo.nombre}` : grupo.nombre}</strong>
-      <span>{modo === 'referencia' ? `${subcategorias} ${subcategorias === 1 ? 'subcategoría' : 'subcategorías'} · ${proveedores} ${proveedores === 1 ? 'proveedor' : 'proveedores'}` : `${grupo.referencias.length} referencias`}</span>
+      <span>{modo === 'referencia' ? `${subcategorias} ${subcategorias === 1 ? 'subcategoría' : 'subcategorías'} · ${proveedores <= 3 ? nombresProveedores.join(', ') : `${proveedores} proveedores`}` : `${grupo.referencias.length} referencias`}</span>
       {abierto ? <FaChevronUp aria-hidden="true" /> : <FaChevronDown aria-hidden="true" />}
     </button>
     {montado && <div className="lp-grupo-contenido" hidden={!abierto}>{children}</div>}
@@ -1167,6 +1169,7 @@ function LineasTab({ notify }) {
   const [agrupando, setAgrupando] = useState(null);
   const [nuevaReferencia, setNuevaReferencia] = useState(false);
   const [nuevaSubcategoria, setNuevaSubcategoria] = useState(false);
+  const [duplicada, setDuplicada] = useState(null);
   const hasPermission = usePermissions();
   const { data: categorias = [] } = useQuery({ queryKey: ['lp-categorias'], queryFn: getCategorias });
   const { data: grupos = [] } = useQuery({ queryKey: ['lp-grupos'], queryFn: getGruposTela });
@@ -1218,8 +1221,8 @@ function LineasTab({ notify }) {
     {isLoading ? <div className="lp-loading">Cargando referencias…</div> : isError ? <ErrorState message="No se pudieron cargar las referencias." onRetry={refetch} />
       : !visibles.length ? <EmptyState title="Sin referencias para mostrar" message="Ajusta la búsqueda o los filtros. Los productos se administran en Referencias." />
         : <div className="lp-lineas-list">{agrupadas.map(g => <GrupoReferencias key={`${agrupacion}-${g.clave}`} grupo={g} modo={agrupacion} busqueda={search} notify={notify}
-          onDuplicada={ref => cambiarVista(() => { setCategoriaId(''); setEstado('todas'); setSearch(ref.nombre); })}>
-          {agrupacion === 'referencia' ? <ReferenciaUnificada grupo={g} notify={notify} onConfigurar={iniciarConfiguracion} onEdit={editarLinea} onAgrupar={grupo => setAgrupando({ grupo })}
+          onDuplicada={ref => cambiarVista(() => { setCategoriaId(''); setEstado('todas'); setSearch(ref.nombre); setDuplicada(ref.id); })}>
+          {agrupacion === 'referencia' ? <ReferenciaUnificada grupo={g} preferida={duplicada} notify={notify} onConfigurar={iniciarConfiguracion} onEdit={editarLinea} onAgrupar={grupo => setAgrupando({ grupo })}
             renderVariante={props => <VarianteEditor key={`${props.linea.id}-${props.variante.id}`} {...props} grupos={grupos} multiplicadores={multiplicadores} notify={notify} />}
             renderOpciones={linea => <EspecialesLinea linea={linea} grupos={grupos} multiplicadores={multiplicadores} notify={notify} />} />
             : g.referencias.map(r => <ReferenciaPreciosRow key={r.id} referencia={r} grupos={grupos} categorias={categorias} multiplicadores={multiplicadores} onConfigurar={iniciarConfiguracion} onEdit={editarLinea} notify={notify} />)}

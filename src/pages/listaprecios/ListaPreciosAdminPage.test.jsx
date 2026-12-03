@@ -300,6 +300,51 @@ describe('Una referencia con proveedor independiente por subcategoría', () => {
     expect(servicio.getLinea).not.toHaveBeenCalled();
   });
 
+  it('al duplicar para otro proveedor sus filas muestran la copia, para ponerle los costos (Santorini, 2026-12-03)', async () => {
+    // Antes la copia, sin costos, quedaba detrás del selector: cada fila seguía en el proveedor con costos.
+    const original = lineas[0];
+    const copia = { ...structuredClone(original), id: 9, referencia: 109, proveedor: 19, proveedor_nombre: 'Gerardo Urrea',
+      variantes: original.variantes.map((v, i) => ({ ...v, id: 900 + i, costo_base: '0.00', costo_confirmado: false, publicado: false })) };
+    lineas = [original];
+    const cabecera = l => ({ id: l.referencia, referencia: l.referencia, nombre: l.nombre, proveedor: l.proveedor, proveedor_nombre: l.proveedor_nombre, categorias: l.categorias, subcategorias: l.subcategorias, linea: l });
+    servicio.getReferenciasPrecios.mockImplementation(async () => lineas.map(cabecera));
+    const get = vi.spyOn(API, 'get').mockResolvedValue({ data: { subcategorias: 2, fichas: 2, agrupaciones: [], copia_precios: true } });
+    const post = vi.spyOn(API, 'post').mockImplementation(async () => {
+      lineas = [original, copia];
+      return { data: { referencia: { id: 109, nombre: 'Valencia', proveedor: 19 }, subcategorias: 2, fichas: 2, avisos: [] } };
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<QueryClientProvider client={client}>
+      <AppContext.Provider value={{ usuario: { permissions: ['ADMINISTRAR_REFERENCIAS', 'EDITAR_LISTA_PRECIOS'] }, proveedores: [{ id: 19, nombre_empresa: 'Gerardo Urrea' }], fetchProveedores: vi.fn() }}>
+        <ListaPreciosAdminPage /></AppContext.Provider></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Expandir referencia Valencia' }));
+    await waitFor(() => expect(screen.getByLabelText('Proveedor de Mesa de 6')).toHaveValue('101'));
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicar Valencia' }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Duplicar referencia' });
+    fireEvent.change(within(dialogo).getByLabelText('Proveedor de la copia'), { target: { value: '19' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicar' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/referencias/101/duplicar/', { proveedor: 19, nombre: 'Valencia' }));
+    await waitFor(() => expect(screen.getByLabelText('Proveedor de Mesa de 6')).toHaveValue('109'));
+    expect(screen.getByLabelText('Proveedor de Silla')).toHaveValue('109');
+    expect(screen.getByRole('button', { name: 'Contraer referencia Valencia' })).toHaveTextContent('2 subcategorías · Gerardo Urrea, Proveedor 1');
+    await waitFor(() => expect(servicio.getLinea).toHaveBeenCalledWith(9, expect.anything()));
+    // Se puede volver al proveedor anterior en cualquier fila.
+    fireEvent.change(screen.getByLabelText('Proveedor de Silla'), { target: { value: '101' } });
+    expect(screen.getByLabelText('Proveedor de Silla')).toHaveValue('101');
+    expect(screen.getByLabelText('Proveedor de Mesa de 6')).toHaveValue('109');
+    // «Ver todas con» cambia todas las filas de un clic (la Santorini ya duplicada antes del arreglo).
+    const ver = screen.getByRole('group', { name: 'Ver las subcategorías de Valencia con un proveedor' });
+    expect(within(ver).getByRole('button', { name: 'Gerardo Urrea' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(within(ver).getByRole('button', { name: 'Proveedor 1' }));
+    expect(screen.getByLabelText('Proveedor de Mesa de 6')).toHaveValue('101');
+    expect(screen.getByLabelText('Proveedor de Silla')).toHaveValue('101');
+    expect(within(ver).getByRole('button', { name: 'Proveedor 1' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(ver).getByRole('button', { name: 'Gerardo Urrea' }));
+    expect(screen.getByLabelText('Proveedor de Mesa de 6')).toHaveValue('109');
+    expect(screen.getByLabelText('Proveedor de Silla')).toHaveValue('109');
+    get.mockRestore(); post.mockRestore();
+  });
+
   it('publica directamente una subcategoría del proveedor elegido, sin sección ni modal ni publicar las otras', async () => {
     const client = await montarUnificada();
     const invalidar = vi.spyOn(client, 'invalidateQueries');

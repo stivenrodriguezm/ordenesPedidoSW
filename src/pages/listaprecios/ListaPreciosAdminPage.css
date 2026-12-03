@@ -812,6 +812,9 @@
 
 /* Una referencia, todas sus subcategorías, proveedor independiente por fila. */
 .lp-admin-page .lp-referencia-unificada { min-width: 0; }
+/* (2026-12-03) «Ver todas con»: todas las filas con un proveedor de un clic (p. ej. la copia recién duplicada). */
+.lp-admin-page .lp-unificada-ver { align-items: center; margin: 2px 0 10px; }
+.lp-admin-page .lp-unificada-ver > span { font-size: 12px; color: var(--gray-500); margin-right: 2px; }
 .lp-admin-page .lp-subcategorias-unificadas { display: grid; gap: 8px; }
 .lp-admin-page .lp-subcategoria-proveedor { min-width: 0; }
 .lp-admin-page .lp-subcategoria-proveedor .lp-variante-card { margin: 0; }

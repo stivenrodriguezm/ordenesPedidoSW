@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { FaChevronDown, FaChevronUp, FaEdit, FaLayerGroup, FaPlus, FaTrash } from 'react-icons/fa';
 import { Button, Modal } from '../../components/ui';
@@ -15,7 +15,7 @@ import ProveedoresAgrupacion from './ProveedoresAgrupacion';
 
 const pendientes = elemento => elemento?.querySelector('[data-estado="error"], [data-estado="pendiente"], [data-estado="guardando"]');
 
-export default function ReferenciaUnificada({ grupo, renderVariante, renderOpciones, notify, onConfigurar, onEdit, onAgrupar }) {
+export default function ReferenciaUnificada({ grupo, renderVariante, renderOpciones, notify, onConfigurar, onEdit, onAgrupar, preferida }) {
   const client = useQueryClient(), contenedor = useRef(null);
   const filas = useMemo(() => subcategoriasReferencia(grupo.referencias), [grupo.referencias]);
   const todas = useMemo(() => subcategoriasReferencia(grupo.referencias, true), [grupo.referencias]);
@@ -55,6 +55,18 @@ export default function ReferenciaUnificada({ grupo, renderVariante, renderOpcio
   const [elegidos, setElegidos] = useState(() => {
     try { return JSON.parse(sessionStorage.getItem(clave)) || {}; } catch { return {}; }
   });
+  useEffect(() => {
+    try { sessionStorage.setItem(clave, JSON.stringify(elegidos)); } catch { /* preferencia de esta vista */ }
+  }, [clave, elegidos]);
+  // (2026-12-03) Todas las filas con un proveedor: «Ver todas con» y la recién duplicada (p. ej. Santorini
+  // de Gerardo Urrea). Si no, cada fila seguía en el proveedor con costos y la copia, aún sin costos,
+  // solo se veía cambiando el proveedor fila por fila.
+  const mostrarTodasCon = id => setElegidos(actual => ({ ...actual, ...Object.fromEntries(todas.filter(f => f.subDe.has(id)).map(f => [f.clave, id])) }));
+  const [mostrada, setMostrada] = useState(null);
+  if (preferida && preferida !== mostrada && grupo.referencias.some(r => r.id === preferida)) {
+    setMostrada(preferida);
+    mostrarTodasCon(preferida);
+  }
   const [opciones, setOpciones] = useState(false);
   // Un conjunto no tiene proveedor: su ficha está en un proveedor, pero cada pieza conserva el suyo.
   // (2026-11-10) Cada proveedor tiene su propia subcategoría: la de la fila en ese proveedor es fila.subDe.get(ref.id).
@@ -87,11 +99,19 @@ export default function ReferenciaUnificada({ grupo, renderVariante, renderOpcio
     if (pendientes(nodo.closest('.lp-subcategoria-proveedor'))) {
       notify('Confirma o corrige los campos pendientes antes de cambiar el proveedor.', 'warning'); return;
     }
-    const nuevos = { ...elegidos, [fila.clave]: valor ? Number(valor) : '' };
-    setElegidos(nuevos);
-    try { sessionStorage.setItem(clave, JSON.stringify(nuevos)); } catch { /* preferencia de esta vista */ }
+    setElegidos(actual => ({ ...actual, [fila.clave]: valor ? Number(valor) : '' }));
   };
+  const verTodasCon = id => {
+    if (pendientes(contenedor.current)) { notify('Confirma o corrige los campos pendientes antes de cambiar el proveedor.', 'warning'); return; }
+    mostrarTodasCon(id);
+  };
+  const conSelector = filas.filter(f => !conjuntoDe(f));
   return <div className="lp-referencia-unificada" ref={contenedor}>
+    {grupo.referencias.length > 1 && conSelector.length > 1 && <div className="lp-ref-filtros lp-unificada-ver" role="group" aria-label={`Ver las subcategorías de ${grupo.nombre} con un proveedor`}>
+      <span>Ver todas con</span>
+      {grupo.referencias.filter(r => conSelector.some(f => f.subDe.has(r.id))).map(r => <button type="button" key={r.id} onClick={() => verTodasCon(r.id)}
+        aria-pressed={conSelector.every(f => !f.subDe.has(r.id) || seleccion.get(f.clave) === r.id)}>{etiquetaProveedor(r, grupo.referencias)}</button>)}
+    </div>}
     {!filas.length && <p className="lp-section-hint">{todas.length ? "Todas las subcategorías están retiradas de la lista." : "Esta referencia todavía no tiene subcategorías asignadas en Referencias."}</p>}
     <div className="lp-subcategorias-unificadas">
       <VariantesOrdenables linea={{ nombre: grupo.nombre, variantes: filas.map(f => ({ ...f, id: f.clave })) }} notify={notify} etiquetaLista={`Subcategorías de ${grupo.nombre}`}
