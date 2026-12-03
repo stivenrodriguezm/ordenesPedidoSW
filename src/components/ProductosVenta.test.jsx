@@ -814,3 +814,28 @@ describe('Productos de la venta (en la misma vista)', () => {
         expect(await screen.findByRole('textbox', { name: 'Buscar producto en la lista de precios' })).toBeInTheDocument();
     });
 });
+
+describe('Descuento del resumen igual al de la tabla de Ventas (2026-12-03)', () => {
+    const resumen = async () => {
+        montar();
+        await screen.findByRole('button', { name: 'Editar productos' });
+        return document.querySelector('.pv-resumen');
+    };
+
+    it('usa la lista guardada en la venta, ya sin el transporte compartido: vendida por encima, 0 %', async () => {
+        // Como la venta 2729: 4 sillas viajan en un solo transporte (−$422.400) y se vendió en $16.000.000.
+        const sillas = { ...linea, id: 6, cantidad: 4, precio_lista_unitario: '1393920', transporte_compartido: { transportes: 1, valor: '422400.00' } };
+        const venta = { ...base, valor_total: '16000000', valor_lista: '15928809.00', lineas: [{ ...linea, precio_lista_unitario: '10775529' }, sillas] };
+        API.get.mockImplementation(async (url) => (url.startsWith('/ventas/') ? { data: structuredClone(venta) } : { data: { results: [] } }));
+        const dl = await resumen();
+        expect(dl).toHaveTextContent('Lista$15.928.809');
+        expect(dl).toHaveTextContent('Descuento0 %');
+    });
+
+    it('con descuento muestra el mismo porcentaje y decimales que la tabla', async () => {
+        API.get.mockImplementation(async (url) => (url.startsWith('/ventas/') ? { data: { ...structuredClone(base), valor_total: '16000000', valor_lista: '16351209.00',
+            lineas: [{ ...linea, precio_lista_unitario: '16351209' }] } } : { data: { results: [] } }));
+        const dl = await resumen();
+        expect(dl).toHaveTextContent('Descuento2,15 %');
+    });
+});

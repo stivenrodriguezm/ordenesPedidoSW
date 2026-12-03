@@ -7,6 +7,7 @@ import { buscarProductosVenta } from '../services/productosVentaService';
 import useDebounce from '../hooks/useDebounce';
 import { Button } from './ui';
 import { formatCOP } from '../utils/formatCOP';
+import { datosDescuento, formatDescuento } from '../utils/descuentosVenta';
 import { AppContext } from '../AppContext';
 import { GeneradorImagenes, PedirProveedor, PedirTelas } from './productosVenta/PedidosDesdeVenta';
 import { PORCENTAJE_BOLD, TIPOS_ADICIONAL, bloquea, costoBold, esEspecialPorCosto, faltantesDe, nombreCampo, recargoListo, reposicionTexto, soloBloqueantes, todoDeExhibicion } from './productosVenta/faltantes';
@@ -103,16 +104,18 @@ const nombreConDetalle = (l) => (l.variante_nombre ? `${l.producto_nombre} · ${
 // precio) y ámbar si es un dato pendiente para pedir, que no impide guardar (2026-12-03).
 const conFalta = (base, m) => `${base}${m ? (m.leve ? ' is-pendiente' : ' is-falta') : ''}`;
 const Falta = ({ m }) => (m ? <small className={m.leve ? 'pv-pendiente-msg' : 'pv-falta-msg'}>{String(m)}</small> : null);
-const descuentoPct = (lista, venta) => (lista > 0 && lista > venta ? ((lista - venta) / lista) * 100 : 0);
-const porcentaje = (n) => `${n.toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`;
+// Lo que no se cobra de un producto: cojines incluidos y transporte compartido (el servidor lo
+// resta del precio de lista de la venta al guardar).
+const descontado = (l) => (Number(l.decorativos_incluidos?.valor) || 0) + (Number(l.transporte_compartido?.valor) || 0);
 
+// (2026-12-03) Mismo cálculo y formato que la columna Dcto. de la tabla de Ventas y que Nómina.
 function Resumen({ lista, venta, margen }) {
-    const desc = descuentoPct(lista, venta);
+    const desc = datosDescuento({ valor_lista: lista, valor_total: venta });
     return (
         <dl className="pv-resumen">
             <div><dt>Lista</dt><dd>{lista ? formatCOP(lista) : '—'}</dd></div>
             <div><dt>Venta</dt><dd>{formatCOP(venta)}</dd></div>
-            <div className={desc > 0 ? 'is-desc' : ''}><dt>Descuento</dt><dd>{lista ? porcentaje(desc) : '—'}</dd></div>
+            <div className={desc?.porcentaje > 0 ? 'is-desc' : ''}><dt>Descuento</dt><dd>{formatDescuento(desc?.porcentaje)}</dd></div>
             {margen != null && <div className="is-margen"><dt>Margen</dt><dd>{formatCOP(margen)}</dd></div>}
         </dl>
     );
@@ -1242,7 +1245,10 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
     if (error && !datos) return <section className="pv"><p role="alert" className="pv-error">{error}</p></section>;
     if (!datos) return <ProductosEsqueleto />;
     const visibles = editando ? lineas : datos.lineas;
-    const totalLista = visibles.reduce((s, l) => s + (Number(l.precio_lista_unitario) || 0) * (Number(l.cantidad) || 0), 0);
+    // Sin editar, la lista es la guardada en la venta: la misma de la tabla de Ventas y de Nómina,
+    // ya sin el transporte compartido ni los cojines incluidos. Al editar, se estima igual.
+    const sumaLista = visibles.reduce((s, l) => s + (Number(l.precio_lista_unitario) || 0) * (Number(l.cantidad) || 0) - descontado(l), 0);
+    const totalLista = !editando && datos.valor_lista != null ? Number(datos.valor_lista) : sumaLista;
     const pendientes = datos.lineas.filter(l => l.por_pedir > 0);
     // Reposición de la exhibición vendida (2026-12-03): va en una orden de exhibición aparte.
     const reposiciones = datos.lineas.filter(l => l.reposicion_por_pedir > 0);
