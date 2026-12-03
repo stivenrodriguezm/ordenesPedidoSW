@@ -4,10 +4,12 @@ import API from "../services/api";
 import { agruparSubcategorias } from '../utils/subcategorias';
 import { useDialogo } from "../hooks/useDialogo";
 import "./ReferenciasPage.css";
-import { FaEdit, FaPlus, FaSort, FaSortUp, FaSortDown, FaFileExport, FaTags, FaTrash, FaSearch, FaTimes, FaSitemap, FaSave } from "react-icons/fa";
-import { AppContext } from "../AppContext";
+import { FaEdit, FaPlus, FaSort, FaSortUp, FaSortDown, FaFileExport, FaTags, FaTrash, FaSearch, FaTimes, FaSitemap, FaSave, FaCopy } from "react-icons/fa";
+import { AppContext, usePermissions } from "../AppContext";
 import AppNotification from '../components/AppNotification';
 import { PageHeader, Button, Modal } from '../components/ui';
+import { mensajeDeError } from '../services/errores';
+import DuplicarReferencia from './listaprecios/DuplicarReferencia';
 
 // ─── Inline notification helper ───────────────────────────────────────────────
 const InlineNotif = ({ message, type }) => {
@@ -504,6 +506,7 @@ const ReferenciaModal = ({ isOpen, onClose, onSave, proveedores, referencia, isL
               <option key={proveedor.id} value={proveedor.id}>{proveedor.nombre_empresa}</option>
             ))}
           </select>
+          {referencia && <p className="ds-field__hint ref-hint-duplicar">¿Ahora la hace otro proveedor? Usa <FaCopy aria-hidden="true" /> Duplicar en la tabla: así lo ya pedido, facturado o vendido sigue con este.</p>}
         </div>
 
         <div className="ds-field">
@@ -562,6 +565,8 @@ function ReferenciasPage() {
   const [isCategoriasModalOpen, setIsCategoriasModalOpen] = useState(false);
   const [isSubcategoriasModalOpen, setIsSubcategoriasModalOpen] = useState(false);
   const [editingReferencia, setEditingReferencia] = useState(null);
+  const [duplicando, setDuplicando] = useState(null);
+  const hasPermission = usePermissions();
   const [sortConfig, setSortConfig] = useState({ key: 'nombre', direction: 'ascending' });
   const [notification, setNotification] = useState({ message: '', type: '' });
   const token = localStorage.getItem("accessToken");
@@ -687,7 +692,7 @@ function ReferenciasPage() {
       setNotification({ message: `Referencia ${variables.id ? 'actualizada' : 'creada'} exitosamente.`, type: 'success' });
     },
     onError: (error) => {
-      setNotification({ message: error.response?.data?.detail || error.message || 'Error al guardar la referencia.', type: 'error' });
+      setNotification({ message: mensajeDeError(error, 'Error al guardar la referencia.'), type: 'error' });
     },
   });
 
@@ -792,7 +797,7 @@ function ReferenciasPage() {
                 <th className="sortable" onClick={() => requestSort('subcategoria_nombre')} style={{ cursor: 'pointer' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>Subcategoría {getSortIcon('subcategoria_nombre')}</div>
                 </th>
-                <th style={{ width: 80, textAlign: 'center' }}>Acciones</th>
+                <th style={{ width: 100, textAlign: 'center' }}>Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -836,16 +841,31 @@ function ReferenciasPage() {
                       </div>
                     </td>
                     <td style={{ textAlign: 'center' }}>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenModal(ref)}
-                        className="action-btn"
-                        title="Editar referencia"
-                        disabled={mutation.isPending}
-                        style={{ margin: '0 auto', color: 'var(--accent-texto)', padding: '0.45rem' }}
-                      >
-                        <FaEdit size={16} />
-                      </button>
+                      <div className="ref-acciones">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenModal(ref)}
+                          className="action-btn"
+                          title="Editar referencia"
+                          aria-label={`Editar ${ref.nombre} de ${ref.proveedor_name}`}
+                          disabled={mutation.isPending}
+                          style={{ color: 'var(--accent-texto)', padding: '0.45rem' }}
+                        >
+                          <FaEdit size={16} />
+                        </button>
+                        {hasPermission('ADMINISTRAR_REFERENCIAS') && (
+                          <button
+                            type="button"
+                            onClick={() => setDuplicando(ref)}
+                            className="action-btn"
+                            title="Duplicar (por ejemplo, para otro proveedor)"
+                            aria-label={`Duplicar ${ref.nombre} de ${ref.proveedor_name}`}
+                            style={{ color: 'var(--accent-texto)', padding: '0.45rem' }}
+                          >
+                            <FaCopy size={15} />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -867,6 +887,15 @@ function ReferenciasPage() {
         categorias={categorias}
         subcategorias={subcategorias}
       />
+
+      {duplicando && (
+        <DuplicarReferencia
+          referencias={[{ id: duplicando.id, nombre: duplicando.nombre, proveedor: duplicando.proveedor, proveedor_nombre: duplicando.proveedor_name }]}
+          notify={(message, type) => setNotification({ message, type })}
+          onClose={() => setDuplicando(null)}
+          onDuplicada={(nueva) => { setDuplicando(null); setFilterProveedor(''); setFilterCategoria(''); setFilterSearch(nueva.nombre); }}
+        />
+      )}
 
       <CategoriasModal
         isOpen={isCategoriasModalOpen}

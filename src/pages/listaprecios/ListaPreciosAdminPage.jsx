@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   FaTags, FaPlus, FaEdit, FaTrash, FaChevronDown, FaChevronUp, FaImage, FaUpload,
   FaLock, FaCalculator, FaStickyNote, FaPercent, FaStar, FaRegStar, FaLayerGroup,
-  FaSearch, FaTimes, FaCouch, FaSwatchbook,
+  FaSearch, FaTimes, FaCouch, FaSwatchbook, FaCopy,
 } from 'react-icons/fa';
 import {
   getCategorias,
@@ -37,6 +37,7 @@ import { ordenarSubcategorias } from './disposicionSubcategorias';
 import { subcategoriasReferencia } from './subcategoriasReferencia';
 import CargosVariante from './CargosVariante';
 import NuevaReferencia from './NuevaReferencia';
+import DuplicarReferencia from './DuplicarReferencia';
 import { usePermissions } from '../../AppContext';
 import './ListaPreciosAdminPage.css';
 import { agruparReferencias } from './agruparReferencias';
@@ -1113,7 +1114,7 @@ function ReferenciaPreciosRow({ referencia, onConfigurar, ...props }) {
   </div>;
 }
 
-function GrupoReferencias({ grupo, modo, busqueda, notify, children }) {
+function GrupoReferencias({ grupo, modo, busqueda, notify, onDuplicada, children }) {
   const [abierto, setAbierto] = useState(!!busqueda);
   const [montado, setMontado] = useState(abierto);
   const contenedor = useRef(null);
@@ -1129,12 +1130,21 @@ function GrupoReferencias({ grupo, modo, busqueda, notify, children }) {
   const subcategorias = filasSub.length;
   const hasPermission = usePermissions();
   const [agregando, setAgregando] = useState(false);
+  const [duplicando, setDuplicando] = useState(false);
   const puedeAgregar = modo === 'referencia' && (hasPermission('EDITAR_LISTA_PRECIOS') || hasPermission('ADMINISTRAR_REFERENCIAS'));
-  return <section className={`lp-grupo-referencias${puedeAgregar ? ' lp-grupo-referencias--con-accion' : ''}`} ref={contenedor}>
-    {/* (2026-10-28) Nueva subcategoría para esta referencia, a la vista sin tener que abrirla. */}
-    {puedeAgregar && <button type="button" className="lp-grupo-nueva-sub" onClick={() => setAgregando(true)} aria-label={`Nueva subcategoría en ${grupo.nombre}`}>
-      <FaPlus aria-hidden="true" /> Subcategoría</button>}
+  const puedeDuplicar = modo === 'referencia' && hasPermission('ADMINISTRAR_REFERENCIAS');
+  return <section className={`lp-grupo-referencias${puedeAgregar || puedeDuplicar ? ' lp-grupo-referencias--con-accion' : ''}`} ref={contenedor}>
+    {/* (2026-10-28) Nueva subcategoría para esta referencia, a la vista sin tener que abrirla.
+        (2026-12-03) Duplicar: la misma referencia para otro proveedor (o con otro nombre). */}
+    {(puedeAgregar || puedeDuplicar) && <div className="lp-grupo-acciones">
+      {puedeDuplicar && <button type="button" className="lp-grupo-nueva-sub" onClick={() => setDuplicando(true)} aria-label={`Duplicar ${grupo.nombre}`} title="Duplicar para otro proveedor o con otro nombre">
+        <FaCopy aria-hidden="true" /> Duplicar</button>}
+      {puedeAgregar && <button type="button" className="lp-grupo-nueva-sub" onClick={() => setAgregando(true)} aria-label={`Nueva subcategoría en ${grupo.nombre}`}>
+        <FaPlus aria-hidden="true" /> Subcategoría</button>}
+    </div>}
     {agregando && <AgregarSubcategoria grupo={grupo} visibles={filasSub.flatMap(f => f.ids)} notify={notify} onClose={() => setAgregando(false)} />}
+    {duplicando && <DuplicarReferencia referencias={grupo.referencias} notify={notify} onClose={() => setDuplicando(false)}
+      onDuplicada={ref => { setDuplicando(false); onDuplicada?.(ref); }} />}
     <button type="button" className="lp-grupo-cabecera" onClick={cambiar} aria-expanded={abierto} aria-label={`${abierto ? 'Contraer' : 'Expandir'} ${modo === 'referencia' ? 'referencia' : 'proveedor'} ${grupo.nombre}`}>
       <FaLayerGroup aria-hidden="true" /><strong>{modo === 'referencia' ? `Referencia · ${grupo.nombre}` : grupo.nombre}</strong>
       <span>{modo === 'referencia' ? `${subcategorias} ${subcategorias === 1 ? 'subcategoría' : 'subcategorías'} · ${proveedores} ${proveedores === 1 ? 'proveedor' : 'proveedores'}` : `${grupo.referencias.length} referencias`}</span>
@@ -1207,7 +1217,8 @@ function LineasTab({ notify }) {
     </div>
     {isLoading ? <div className="lp-loading">Cargando referencias…</div> : isError ? <ErrorState message="No se pudieron cargar las referencias." onRetry={refetch} />
       : !visibles.length ? <EmptyState title="Sin referencias para mostrar" message="Ajusta la búsqueda o los filtros. Los productos se administran en Referencias." />
-        : <div className="lp-lineas-list">{agrupadas.map(g => <GrupoReferencias key={`${agrupacion}-${g.clave}`} grupo={g} modo={agrupacion} busqueda={search} notify={notify}>
+        : <div className="lp-lineas-list">{agrupadas.map(g => <GrupoReferencias key={`${agrupacion}-${g.clave}`} grupo={g} modo={agrupacion} busqueda={search} notify={notify}
+          onDuplicada={ref => cambiarVista(() => { setCategoriaId(''); setEstado('todas'); setSearch(ref.nombre); })}>
           {agrupacion === 'referencia' ? <ReferenciaUnificada grupo={g} notify={notify} onConfigurar={iniciarConfiguracion} onEdit={editarLinea} onAgrupar={grupo => setAgrupando({ grupo })}
             renderVariante={props => <VarianteEditor key={`${props.linea.id}-${props.variante.id}`} {...props} grupos={grupos} multiplicadores={multiplicadores} notify={notify} />}
             renderOpciones={linea => <EspecialesLinea linea={linea} grupos={grupos} multiplicadores={multiplicadores} notify={notify} />} />

@@ -723,3 +723,7 @@
 .ref-btn-secondary:hover {
     background: var(--gray-100);
 }
+
+/* Editar y Duplicar (2026-12-03), juntos y centrados. */
+.referencias-page .ref-acciones { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.ref-hint-duplicar svg { font-size: 0.85em; vertical-align: -1px; }

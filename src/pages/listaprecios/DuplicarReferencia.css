@@ -1,0 +1,17 @@
+/* Duplicar referencia (2026-12-03): proveedor y nombre de la copia, qué se copia y que la original no cambia. */
+.lp-duplicar form { display: flex; flex-direction: column; gap: 12px; }
+.lp-duplicar__intro { margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.45; }
+.lp-duplicar__fila { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.lp-duplicar__campo { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 600; color: var(--text-secondary); }
+.lp-duplicar__campo .ds-input { height: 34px; min-height: 34px; padding: 5px 9px; font-size: 13px; }
+.lp-duplicar__copia { padding: 10px 12px; border: 1px solid var(--success-line); border-radius: var(--r-md); background: var(--success-soft); }
+.lp-duplicar__titulo { display: block; margin-bottom: 6px; font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--success); }
+.lp-duplicar__copia ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.lp-duplicar__copia li { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; line-height: 1.45; color: var(--text); }
+.lp-duplicar__copia li svg { flex: none; margin-top: 3px; font-size: 11px; color: var(--success); }
+.lp-duplicar__copia li.lp-duplicar__nota svg { color: var(--info); }
+.lp-duplicar__muted { margin: 0; font-size: 12.5px; color: var(--text-secondary); }
+.lp-duplicar__seguro { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 9px 12px; border-radius: var(--r-md); background: var(--surface-muted); font-size: 12.5px; line-height: 1.45; color: var(--text-secondary); }
+.lp-duplicar__seguro svg { flex: none; margin-top: 3px; font-size: 12px; color: var(--text-muted); }
+.lp-duplicar__seguro strong { color: var(--text); }
+@media (max-width: 560px) { .lp-duplicar__fila { grid-template-columns: 1fr; } }

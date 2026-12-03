@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as servicio from '../../services/listaPreciosService';
+import API from '../../services/api';
+import { AppContext } from '../../AppContext';
 import ListaPreciosAdminPage from './ListaPreciosAdminPage';
 
 vi.mock('../../services/listaPreciosService', async (original) => ({ ...await original(), getLineas: vi.fn(), getLinea: vi.fn(), getReferenciasPrecios: vi.fn(), getGruposTela: vi.fn(), getCategorias: vi.fn(), getMultiplicadores: vi.fn(), updateVariante: vi.fn(), createCargo: vi.fn(), createLinea: vi.fn(), updateLinea: vi.fn(), sincronizarSubcategorias: vi.fn(), guardarDisposicionSubcategorias: vi.fn(), renombrarSubcategoria: vi.fn(), simularComponentes: vi.fn() }));
@@ -35,6 +37,18 @@ beforeEach(() => {
 });
 
 describe('Administración de precios', () => {
+  it('Duplicar está en la cabecera de la referencia para quien administra referencias (2026-12-03)', async () => {
+    const get = vi.spyOn(API, 'get').mockResolvedValue({ data: { subcategorias: 2, fichas: 2, agrupaciones: [], copia_precios: true } });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <AppContext.Provider value={{ usuario: { permissions: ['ADMINISTRAR_REFERENCIAS'] }, proveedores: [{ id: 9, nombre_empresa: 'Gerardo Urrea' }], fetchProveedores: vi.fn() }}>
+        <ListaPreciosAdminPage /></AppContext.Provider></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Duplicar Detroit' }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Duplicar referencia' });
+    expect(within(dialogo).getByText(/de Proveedor demo queda igual/)).toBeInTheDocument();
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/referencias/101/duplicar/', expect.anything()));
+    get.mockRestore();
+  });
+
   it('carga solo cabeceras y pide cada referencia al abrirla; reabrir reutiliza el detalle', async () => {
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ListaPreciosAdminPage /></QueryClientProvider>);
     await vistaProveedor();
