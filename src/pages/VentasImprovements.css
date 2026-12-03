@@ -58,6 +58,10 @@
     font-weight: 500;
     text-align: right;
     flex: 1;
+    min-width: 0;
+    /* Direcciones y correos largos parten la línea entre palabras, no letra por letra. */
+    word-break: normal;
+    overflow-wrap: anywhere;
 }
 
 /* ==========================================================================

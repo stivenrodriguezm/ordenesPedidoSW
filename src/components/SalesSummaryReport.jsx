@@ -1,5 +1,6 @@
 import { resumenDescuentos, formatDescuento } from '../utils/descuentosVenta';
 import { fraccionVenta, numeroParticipantes, participantesVenta } from '../utils/ventasCompartidas';
+import { getTodayStr } from '../utils/dates';
 import React, { useMemo, useContext, lazy, Suspense } from 'react';
 import { AppContext, usePermissions } from '../AppContext';
 import useTema, { colorTema } from '../hooks/useTema';
@@ -43,8 +44,9 @@ const SalesSummaryReport = ({ ventas, vendedores, selectedMonthYear, formatCurre
         chartData,
         allVendorsList
     } = useMemo(() => {
-        const today = new Date();
-        const todayStr = today.toISOString().split('T')[0]; // YYYY-MM-DD
+        // (2026-11-24) El día de Bogotá, no el de UTC: con toISOString(), desde las 7 p. m.
+        // «hoy» ya era mañana y las ventas del día desaparecían de «Ventas Hoy».
+        const todayStr = getTodayStr();
 
         let totalSales = 0;
         let salesToday = 0;

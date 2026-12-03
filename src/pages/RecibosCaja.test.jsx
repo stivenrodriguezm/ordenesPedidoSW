@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import API from '../services/api';
+import { AppContext } from '../AppContext';
 import RecibosCaja from './RecibosCaja';
 
 const permisos = { actuales: new Set() };
@@ -46,6 +47,16 @@ describe('Recibos de caja: número automático y fotos del comprobante', () => {
     API.get.mockImplementation(async url => ({ data: url.includes('siguiente-numero') ? { numero: 10100 } : { results: [recibo], count: 1 } }));
   });
 
+  it('muestra el logo del banco en Davivienda y Bancolombia, y el nombre en los demás medios', async () => {
+    const otros = [{ ...recibo, id: 10101, metodo_pago: 'Bancolombia' }, { ...recibo, id: 10102, metodo_pago: 'Efectivo' }];
+    API.get.mockResolvedValue({ data: { results: [recibo, ...otros], count: 3 } });
+    pagina();
+    expect((await screen.findAllByRole('img', { name: 'Davivienda' })).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('img', { name: 'Bancolombia' }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('img', { name: 'Efectivo' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Efectivo').length).toBeGreaterThan(0);
+  });
+
   it('crea un recibo automático con la foto comprimida y subida', async () => {
     API.post.mockImplementation(async url => ({ data: url.includes('comprobantes/subir') ? { ok: true, url: FOTO } : { ...recibo } }));
     const dialogo = await abrirFormulario();
@@ -86,5 +97,45 @@ describe('Recibos de caja: número automático y fotos del comprobante', () => {
     expect(within(dialogo).getByAltText('Comprobante del recibo 10100')).toHaveAttribute('src', expect.stringContaining('w_320'));
     expect(within(dialogo).queryByRole('button', { name: 'Quitar esta foto del recibo' })).not.toBeInTheDocument();
     expect(within(dialogo).getByRole('button', { name: /Agregar otra foto|Adjuntar foto/ })).toBeInTheDocument();
+  });
+});
+
+describe('Desconfirmar un pago (solo administrador, 2026-11-26)', () => {
+  const confirmado = { id: 4843, venta: 2123, fecha: '2026-11-20', nota: '', estado: 'Confirmado', metodo_pago: 'Efectivo', valor: '3000000',
+    pagos: [{ id: 1084, metodo_pago: 'Efectivo', valor: '3000000', estado: 'Confirmado' }], comprobantes: [] };
+  const conRol = (role) => render(<QueryClientProvider client={new QueryClient()}><AppContext.Provider value={{ usuario: { role } }}>
+    <MemoryRouter><RecibosCaja /></MemoryRouter></AppContext.Provider></QueryClientProvider>);
+  const editar = async () => {
+    fireEvent.click((await screen.findAllByTitle('Editar Recibo'))[0]);
+    return screen.getByRole('dialog', { name: 'Editar recibo 4843' });
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    permisos.actuales = new Set(['ACCESO_RECIBOS', 'EDITAR_RECIBO', 'APROBAR_RECIBO']);
+    API.get.mockResolvedValue({ data: { results: [confirmado], count: 1 } });
+  });
+
+  it('pide el motivo, avisa la salida de caja y deja el recibo listo para corregir', async () => {
+    API.patch.mockResolvedValue({ data: { recibo: { ...confirmado, estado: 'Pendiente', pagos: [{ ...confirmado.pagos[0], estado: 'Pendiente' }] } } });
+    conRol('administrador');
+    const dialogo = await editar();
+    fireEvent.click(within(dialogo).getByRole('button', { name: /Desconfirmar/ }));
+    expect(within(dialogo).getByText(/saldrán de caja con un egreso compensatorio/)).toBeInTheDocument();
+    const si = within(dialogo).getByRole('button', { name: 'Sí, desconfirmar' });
+    expect(si).toBeDisabled();
+    fireEvent.change(within(dialogo).getByLabelText('Motivo para desconfirmar'), { target: { value: 'Quedó en la venta equivocada' } });
+    fireEvent.click(si);
+    await waitFor(() => expect(API.patch).toHaveBeenCalledWith('/recibos-caja/pagos/1084/desconfirmar/', { motivo: 'Quedó en la venta equivocada' }));
+    // La ventana sigue abierta, sin pagos confirmados: la venta ya se puede cambiar.
+    const abierto = await screen.findByRole('dialog', { name: 'Editar recibo 4843' });
+    await waitFor(() => expect(within(abierto).queryByText('Pagos ya confirmados')).not.toBeInTheDocument());
+    expect(within(abierto).queryByText(/Bloqueada/)).not.toBeInTheDocument();
+  });
+
+  it('otros roles no ven la opción', async () => {
+    conRol('auxiliar');
+    const dialogo = await editar();
+    expect(within(dialogo).queryByRole('button', { name: /Desconfirmar/ })).not.toBeInTheDocument();
   });
 });

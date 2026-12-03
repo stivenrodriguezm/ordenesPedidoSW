@@ -929,7 +929,7 @@ function VarianteEditor({ variante, linea, lineasGrupo, grupos, multiplicadores,
               </div>
 
               {!variante.componentes?.length && <div className="lp-variante-section lp-variacion-cuero">
-                <label className="lp-section-label" htmlFor={`variacion-cuero-${variante.id}`}>Variación en cuero <small>Cambia el costo al tapizar en cuero, antes del multiplicador{variante.variacion_cuero_tipo === 'porcentaje' ? ' · % sobre costo base + cuero' : ''}</small></label>
+                <label className="lp-section-label" htmlFor={`variacion-cuero-${variante.id}`}>Variación en cuero <small>Cambia el costo al tapizar en cuero, antes del multiplicador{variante.variacion_cuero_tipo === 'porcentaje' ? ' · % solo sobre el costo base del mueble, no sobre el cuero' : ''}</small></label>
                 <div className="lp-variacion-cuero-campos">
                   <select id={`variacion-cuero-${variante.id}`} className="lp-inline-input lp-inline-select" value={variante.variacion_cuero_tipo || ''}
                     disabled={updateVarianteMut.isPending} onChange={(e) => updateVarianteMut.mutate({ variacion_cuero_tipo: e.target.value })}>

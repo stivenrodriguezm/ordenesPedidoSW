@@ -24,7 +24,33 @@ export const recargoListo = (a) => texto(a.descripcion) && Number(a.importe_list
 export const esEspecialPorCosto = (l) => !l.variante && (l.tipo || 'producto') === 'producto'
     && Boolean(l._por_costo || l.costo_especial != null || l.metraje_especial != null);
 
+// (2026-12-03) Solo bloquea guardar lo que define el precio (grupo de un producto de la lista,
+// costo, precio especial, cantidad…). Los datos para pedir (referencia de compra, tela, textos)
+// quedan pendientes: se guarda, se pide lo que esté listo y la gestión no se finaliza sin ellos.
+// Un producto ya guardado que no se tocó nunca bloquea: el servidor conserva su precio.
+const PENDIENTES = new Set(['referencia', 'tela_modo', 'tela_referencia', 'tela_color', 'tela_proveedor', 'tela_cantidad', 'tela_grupo', 'texto_proveedor', 'reposicion']);
+// Exhibición vendida (2026-12-03): unidades de la sala que se entregan sin pedirlas al proveedor.
+// Si todo sale de exhibición no hace falta referencia de compra, tela ni texto para el proveedor.
+export const deExhibicion = (l) => (l.exhibicion || []).length;
+export const todoDeExhibicion = (l) => deExhibicion(l) > 0 && deExhibicion(l) >= (Number(l.cantidad) || 1);
+export function reposicionTexto(l) {
+    if (l.reposicion_op) return `Se repone · OP ${l.reposicion_op}`;
+    return { pedir: 'Reposición por pedir', despues: 'Se repone más adelante', no: 'No se repone' }[l.reposicion] || 'Falta decidir si se repone';
+}
+export const pendiente = (texto) => Object.assign(new String(texto), { leve: true });
+export const bloquea = (f) => Object.values(f).some(m => !m?.leve);
+export const soloBloqueantes = (f) => Object.fromEntries(Object.entries(f).filter(([, m]) => !m?.leve));
+
 export function faltantesDe(l, grupos = []) {
+    const f = datosFaltantes(l, grupos);
+    const intacta = Boolean(l.id) && !l._editada;
+    // El grupo que define el precio de un producto de la lista sí bloquea (si el producto cambió).
+    const precioPorGrupo = l._requiere_grupo && !l.grupo_catalogo;
+    return Object.fromEntries(Object.entries(f).map(([k, m]) => [k,
+        intacta || (PENDIENTES.has(k) && !(k === 'tela_grupo' && precioPorGrupo)) ? pendiente(m) : m]));
+}
+
+function datosFaltantes(l, grupos) {
     const f = {};
     const tipo = l.tipo || 'producto';
     if (tipo !== 'producto') {
@@ -52,7 +78,13 @@ export function faltantesDe(l, grupos = []) {
         if ((especial || l.precio_lista_override) && !texto(l.motivo_precio)) f.motivo_precio = 'Explica el precio especial.';
     }
     if (l._precio_error) f.precio = l._precio_error;
-    if (!l.referencia && !l.inventario_origen) f.referencia = 'Elige la referencia de compra.';
+    const exhibicion = deExhibicion(l);
+    if (exhibicion > (Number(l.cantidad) || 1)) f.exhibicion = 'Hay más unidades de exhibición que la cantidad vendida.';
+    if (exhibicion && !l.reposicion) f.reposicion = 'Indica si se repone la exhibición.';
+    if (l.conjunto && !texto(l.conjunto_nombre)) f.conjunto_nombre = 'Ponle nombre al conjunto.';
+    if ((l.adicionales || []).some(a => !recargoListo(a))) f.adicionales = 'Completa el recargo (qué es y su valor) o quítalo.';
+    if (todoDeExhibicion(l)) return f; // la pieza ya está hecha: no se le pide nada al proveedor
+    if (!l.referencia) f.referencia = 'Elige la referencia de compra.';
     if (!l.tela_modo) {
         f.tela_modo = 'Indica si lleva tela.';
     } else if (l.tela_modo !== 'no_aplica') {
@@ -71,9 +103,7 @@ export function faltantesDe(l, grupos = []) {
         // El costo de la tela no se pide (2026-11-04): es el del grupo en la lista de precios, si lo tiene.
         if (!pedida && !tieneGrupo && !f.tela_grupo) f.tela_grupo = `Elige el grupo ${de}.`;
     }
-    if (l.conjunto && !texto(l.conjunto_nombre)) f.conjunto_nombre = 'Ponle nombre al conjunto.';
-    if (!l.sin_texto_proveedor && !texto(l.texto_proveedor) && !l.inventario_origen) f.texto_proveedor = 'Escribe el texto para el proveedor o marca "No aplica".';
-    if ((l.adicionales || []).some(a => !recargoListo(a))) f.adicionales = 'Completa el recargo (qué es y su valor) o quítalo.';
+    if (!l.sin_texto_proveedor && !texto(l.texto_proveedor)) f.texto_proveedor = 'Escribe el texto para el proveedor o marca "No aplica".';
     return f;
 }
 
@@ -84,5 +114,6 @@ const NOMBRES = {
     tela_referencia: 'referencia de la tela', tela_color: 'color de la tela', tela_proveedor: 'proveedor de la tela',
     tela_cantidad: 'cantidad de tela', texto_proveedor: 'texto para el proveedor', texto_cliente: 'texto para el cliente',
     adicionales: 'recargo', bold_cobrado: 'valor recibido por Bold', costo_especial: 'costo', metraje_especial: 'consumo de tela', tela_grupo: 'grupo de la tela', tela_costo: 'costo de la tela', conjunto_nombre: 'nombre del conjunto',
+    exhibicion: 'unidades de exhibición', reposicion: 'si se repone la exhibición',
 };
 export const nombreCampo = (campo) => NOMBRES[campo] || campo;

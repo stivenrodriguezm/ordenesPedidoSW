@@ -258,6 +258,24 @@
   color: var(--gray-500);
 }
 
+/* (2026-12-03) La tabla de Recibos fija su propio diseño: Comprobantes de egreso usa las mismas
+   clases (modern-table, note-cell, method-cell…) y, como los estilos de una pantalla quedan
+   cargados al pasar a otra, sus columnas fijas hacían las filas muy altas hasta recargar. */
+.recibos-page .modern-table { table-layout: auto; }
+.recibos-page .modern-table th { padding: 0.6rem 1rem; }
+.recibos-page .modern-table td { padding: 0.55rem 1rem; overflow: visible; }
+.recibos-page .note-cell { max-width: none; white-space: normal; overflow: visible; text-overflow: clip; color: var(--gray-600); }
+.recibos-page .method-cell { gap: 0.75rem; white-space: nowrap; }
+.recibos-page .actions-cell { white-space: nowrap; }
+.recibos-page .table-row-hover:hover { background-color: var(--gray-50); }
+
+/* (2026-12-03) Logo del banco en lugar del ícono y el nombre (Davivienda, Bancolombia). */
+.rc-banco { display: inline-flex; align-items: center; height: 32px; padding: 0 0.5rem; border-radius: var(--r-sm);
+  background: #ffffff; border: 1px solid var(--gray-100); flex-shrink: 0; }
+.rc-banco img { display: block; width: auto; }
+.rc-banco--bancolombia img { height: 20px; }
+.rc-banco--davivienda img { height: 11px; }
+
 .note-cell {
   white-space: normal;
   /* Allow wrapping */
@@ -776,6 +794,34 @@
 
 .rc-pago-valor-wrap {
   min-width: 0;
+}
+
+/* (2026-11-26) Desconfirmar un pago confirmado (solo administrador). */
+.rc-btn-desconfirmar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 32px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--gray-300);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--gray-700);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rc-btn-desconfirmar:hover:not(:disabled) {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.rc-desconfirmar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
 }
 
 .rc-pago-remove-btn {

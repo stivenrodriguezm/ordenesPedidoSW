@@ -9,7 +9,8 @@ import { Button } from './ui';
 import { formatCOP } from '../utils/formatCOP';
 import { AppContext } from '../AppContext';
 import { GeneradorImagenes, PedirProveedor, PedirTelas } from './productosVenta/PedidosDesdeVenta';
-import { PORCENTAJE_BOLD, TIPOS_ADICIONAL, costoBold, esEspecialPorCosto, faltantesDe, nombreCampo, recargoListo } from './productosVenta/faltantes';
+import { PORCENTAJE_BOLD, TIPOS_ADICIONAL, bloquea, costoBold, esEspecialPorCosto, faltantesDe, nombreCampo, recargoListo, reposicionTexto, soloBloqueantes, todoDeExhibicion } from './productosVenta/faltantes';
+import Exhibicion from './productosVenta/Exhibicion';
 import { leerDecimal, leerPesos, mostrarPesos } from '../utils/capturaPrecios';
 import './ProductosVenta.css';
 
@@ -57,7 +58,8 @@ const nueva = (extra = {}) => ({ cantidad: 1, opcionales: [], adicionales: [], t
     tela_grupo: null, tela_costo: null, tela_sin_pedir: false, conjunto: '', conjunto_nombre: '', conjunto_cantidad: 1, ...extra });
 const esCuero = (l) => (l.tela_material || (l.grupo_es_cuero ? 'cuero' : 'tela')) === 'cuero';
 // «No pedir» (2026-11-04): comprada aparte pero no se pide desde la venta; solo queda registrada.
-const telaPorPedir = (l) => l.tela_modo === 'aparte' && !l.tela_sin_pedir && !l.tela_pedidos?.length;
+// La pieza que sale de exhibición ya está tapizada: su tela no se pide.
+const telaPorPedir = (l) => l.tela_modo === 'aparte' && !l.tela_sin_pedir && !l.tela_pedidos?.length && !todoDeExhibicion(l);
 const MODOS_TELA = [['no_aplica', 'No'], ['incluida', 'Sí, la pone el proveedor'], ['aparte', 'Sí, la compramos aparte']];
 const GESTION = { pendiente: ['Pendiente', 'pendiente'], atrasada: ['Atrasada', 'atrasada'], finalizada: ['Finalizada', 'ok'] };
 const fechaCorta = (iso) => (iso ? new Date(iso).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }) : '');
@@ -69,7 +71,10 @@ const entrada = (l) => ({
     adicionales: (l.adicionales || []).filter(recargoListo).map(a => ({ descripcion: a.descripcion.trim(), importe_lista: a.importe_lista })),
     precio_lista_override: l.precio_lista_override || null, motivo_precio: l.motivo_precio || '',
     texto_proveedor: l.sin_texto_proveedor ? '' : (l.texto_proveedor || ''), sin_texto_proveedor: Boolean(l.sin_texto_proveedor),
-    texto_cliente: l.texto_cliente || '', inventario_origen: l.inventario_origen || null,
+    texto_cliente: l.texto_cliente || '',
+    // Exhibición vendida (2026-12-03): las piezas de la sala que se entregan y si la sala se repone.
+    ...(Array.isArray(l.exhibicion) ? { exhibicion: l.exhibicion.map(u => u.id), reposicion: l.exhibicion.length ? (l.reposicion || '') : '',
+        reposicion_texto: l.exhibicion.length && l.reposicion !== 'no' ? (l.reposicion_texto || '') : '' } : {}),
     tela_modo: l.tela_modo || '', tela_material: l.tela_modo && l.tela_modo !== 'no_aplica' ? (esCuero(l) ? 'cuero' : 'tela') : '',
     tela_referencia: l.tela_modo === 'no_aplica' ? '' : (l.tela_referencia || ''), tela_color: l.tela_modo === 'no_aplica' ? '' : (l.tela_color || ''),
     tela_proveedor: l.tela_modo === 'aparte' ? (l.tela_proveedor || null) : null,
@@ -94,9 +99,10 @@ const grupoDeTela = (l, grupos) => {
 // Las líneas guardadas como «especial por costo» lo siguen siendo aunque se borre el costo al editar.
 const marcarPorCosto = (lineas) => lineas.map(l => (l.costo_especial != null ? { ...l, _por_costo: true } : l));
 const nombreConDetalle = (l) => (l.variante_nombre ? `${l.producto_nombre} · ${l.variante_nombre}` : l.producto_nombre);
-// Marca de campo incompleto: borde rojo y el mensaje debajo (solo tras intentar guardar).
-const conFalta = (base, m) => `${base}${m ? ' is-falta' : ''}`;
-const Falta = ({ m }) => (m ? <small className="pv-falta-msg">{m}</small> : null);
+// Marca de campo incompleto (solo tras intentar guardar): rojo si impide guardar (define el
+// precio) y ámbar si es un dato pendiente para pedir, que no impide guardar (2026-12-03).
+const conFalta = (base, m) => `${base}${m ? (m.leve ? ' is-pendiente' : ' is-falta') : ''}`;
+const Falta = ({ m }) => (m ? <small className={m.leve ? 'pv-pendiente-msg' : 'pv-falta-msg'}>{String(m)}</small> : null);
 const descuentoPct = (lista, venta) => (lista > 0 && lista > venta ? ((lista - venta) / lista) * 100 : 0);
 const porcentaje = (n) => `${n.toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`;
 
@@ -136,18 +142,19 @@ export function ProductosEsqueleto() {
 // Búsqueda del catálogo (2026-10-24): lo ya buscado sale al instante (caché de 2 minutos; el
 // servidor también la guarda hasta que cambie la lista) y, mientras llega lo nuevo, se siguen
 // viendo los resultados anteriores en vez de volver al esqueleto de carga.
-const consultaCatalogo = (consulta) => ({
-    queryKey: ['productos-venta-catalogo', 'subcategorias-v2', consulta],
-    queryFn: ({ pageParam, signal }) => buscarProductosVenta({ q: consulta, page: pageParam }, { signal }),
+const consultaCatalogo = (consulta, decorativos = false) => ({
+    queryKey: ['productos-venta-catalogo', 'subcategorias-v2', consulta, decorativos],
+    queryFn: ({ pageParam, signal }) => buscarProductosVenta({ q: consulta, page: pageParam, ...(decorativos ? { decorativos: 1 } : {}) }, { signal }),
     initialPageParam: 1,
     getNextPageParam: (ultima, paginas, numero) => (ultima.count || 0) > paginas.reduce((n, p) => n + p.results.length, 0) ? numero + 1 : undefined,
     staleTime: 120000, retry: false,
 });
 
-function BuscadorCatalogo({ alElegir, cerrar, titulo }) {
+// `decorativos` (2026-12-03): solo los cojines de las líneas Decorativos, para «Agregar cojines incluidos».
+function BuscadorCatalogo({ alElegir, cerrar, titulo, decorativos = false }) {
     const [q, setQ] = useState('');
     const consulta = useDebounce(q.trim(), 200);
-    const catalogo = useInfiniteQuery({ ...consultaCatalogo(consulta), placeholderData: keepPreviousData });
+    const catalogo = useInfiniteQuery({ ...consultaCatalogo(consulta, decorativos), placeholderData: keepPreviousData });
     const resultados = catalogo.data?.pages.flatMap(p => p.results) || [];
     const cargando = catalogo.isFetching || consulta !== q.trim();
     const estado = p => ({ borrador: 'Borrador · pendiente de publicar', sin_costo: 'Costo pendiente de confirmar', historico: 'Producto anterior' })[p.estado_precio] || (p.activo === false ? 'Inactivo' : '');
@@ -156,7 +163,8 @@ function BuscadorCatalogo({ alElegir, cerrar, titulo }) {
             {titulo && <p className="pv-buscador__titulo">{titulo}</p>}
             <div className="pv-buscador__campo">
                 <FaSearch aria-hidden="true" />
-                <input autoFocus aria-label="Buscar producto en la lista de precios" placeholder="Referencia, subcategoría o proveedor…" value={q} onChange={e => setQ(e.target.value)} />
+                <input autoFocus aria-label={decorativos ? 'Buscar cojín en la lista de precios' : 'Buscar producto en la lista de precios'}
+                    placeholder={decorativos ? 'Cojín, referencia o proveedor…' : 'Referencia, subcategoría o proveedor…'} value={q} onChange={e => setQ(e.target.value)} />
                 {cargando && <span className="pv-giro" aria-hidden="true" />}
                 <button type="button" className="pv-icono" aria-label="Cerrar búsqueda" onClick={cerrar}><FaTimes /></button>
             </div>
@@ -172,7 +180,9 @@ function BuscadorCatalogo({ alElegir, cerrar, titulo }) {
                             </button>
                         </li>
                     ))}
-                    {!resultados.length && <li className="pv-muted pv-resultados__vacio">{q ? `Sin subcategorías para “${q}”.` : 'No hay subcategorías configuradas. Revisa Administrar lista.'}</li>}
+                    {!resultados.length && <li className="pv-muted pv-resultados__vacio">{q ? `Sin ${decorativos ? 'cojines' : 'subcategorías'} para “${q}”.`
+                        : decorativos ? 'No hay cojines en la lista de precios. En Administrar lista, abre la referencia de los cojines y marca «Sus productos son decorativos para Cojines incluidos».'
+                            : 'No hay subcategorías configuradas. Revisa Administrar lista.'}</li>}
                     {catalogo.hasNextPage && <li><button type="button" className="pv-link" disabled={cargando} onClick={() => catalogo.fetchNextPage()}>Ver más subcategorías</button></li>}
                 </ul>
             )}
@@ -260,7 +270,7 @@ function TelaProducto({ linea, n, cambiar, proveedores, grupos = [], requiere = 
                 <div className="pv-segmento" role="radiogroup" aria-label={`Tela o cuero del producto ${n}`} title="¿Lleva tela o cuero?">
                     {modos.map(([v, t]) => (
                         <button type="button" key={v} role="radio" aria-checked={modo === v} className={modo === v ? 'is-activo' : ''}
-                            disabled={pedida} onClick={() => elegirModo(v)}>{t}</button>
+                            onClick={() => elegirModo(v)}>{t}</button>
                     ))}
                 </div>
                 <Falta m={faltas.tela_modo} />
@@ -273,7 +283,7 @@ function TelaProducto({ linea, n, cambiar, proveedores, grupos = [], requiere = 
                             <div className="pv-segmento pv-segmento--material" role="radiogroup" aria-label={`Material del producto ${n}`}>
                                 {[['tela', 'Tela (m)'], ['cuero', 'Cuero (dm)']].map(([v, t]) => (
                                     <button type="button" key={v} role="radio" aria-checked={material === v} className={material === v ? 'is-activo' : ''}
-                                        disabled={pedida} onClick={() => elegirMaterial(v)}>{t}</button>
+                                        onClick={() => elegirMaterial(v)}>{t}</button>
                                 ))}
                             </div>
                         </div>
@@ -290,18 +300,18 @@ function TelaProducto({ linea, n, cambiar, proveedores, grupos = [], requiere = 
                     {lleva && <>
                         <label className={conFalta('pv-campo', faltas.tela_referencia)}><span>Referencia</span>
                             <input aria-invalid={!!faltas.tela_referencia} aria-label={`Referencia de ${material} del producto ${n}`} placeholder={cuero ? 'Ej.: Nappa' : 'Ej.: Manhattan'}
-                                disabled={pedida} value={linea.tela_referencia || ''} onChange={e => cambiar({ tela_referencia: e.target.value })} />
+                                value={linea.tela_referencia || ''} onChange={e => cambiar({ tela_referencia: e.target.value })} />
                             <Falta m={faltas.tela_referencia} />
                         </label>
                         <label className={conFalta('pv-campo', faltas.tela_color)}><span>Color</span>
                             <input aria-invalid={!!faltas.tela_color} aria-label={`Color de ${material} del producto ${n}`} placeholder={cuero ? 'Ej.: Miel' : 'Ej.: Marfil 03'}
-                                disabled={pedida} value={linea.tela_color || ''} onChange={e => cambiar({ tela_color: e.target.value })} />
+                                value={linea.tela_color || ''} onChange={e => cambiar({ tela_color: e.target.value })} />
                             <Falta m={faltas.tela_color} />
                         </label>
                     </>}
                     {modo === 'aparte' && <>
                         <label className={conFalta('pv-campo', faltas.tela_proveedor)}><span>Se le compra a</span>
-                            <select aria-invalid={!!faltas.tela_proveedor} aria-label={`Proveedor de ${material} del producto ${n}`} disabled={pedida} value={linea.tela_proveedor || ''}
+                            <select aria-invalid={!!faltas.tela_proveedor} aria-label={`Proveedor de ${material} del producto ${n}`} value={linea.tela_proveedor || ''}
                                 onChange={e => cambiar({ tela_proveedor: Number(e.target.value) || null })}>
                                 <option value="">Elige el proveedor…</option>
                                 {linea.tela_proveedor && !proveedores.some(p => p.id === linea.tela_proveedor) && <option value={linea.tela_proveedor}>{linea.tela_proveedor_nombre}</option>}
@@ -310,14 +320,15 @@ function TelaProducto({ linea, n, cambiar, proveedores, grupos = [], requiere = 
                             <Falta m={faltas.tela_proveedor} />
                         </label>
                         <label className={conFalta('pv-campo', faltas.tela_cantidad)}><span>Cantidad ({unidad})</span>
-                            <input aria-invalid={!!faltas.tela_cantidad} type="number" min="0" step={cuero ? '10' : '0.1'} aria-label={`Cantidad de ${material} del producto ${n}`} disabled={pedida}
+                            <input aria-invalid={!!faltas.tela_cantidad} type="number" min="0" step={cuero ? '10' : '0.1'} aria-label={`Cantidad de ${material} del producto ${n}`}
                                 placeholder={consumoSugerido ? `${consumoSugerido} sugerido` : unidad} value={linea.tela_cantidad ?? ''} onChange={e => cambiar({ tela_cantidad: e.target.value || null })} />
                             <Falta m={faltas.tela_cantidad} />
                         </label>
                     </>}
                 </div>
             )}
-            {pedida && <small className="pv-muted">Ya pedida (PT {linea.tela_pedidos.map(t => t.id).join(', ')}). Para cambiarla, anula ese pedido en Telas; el grupo sí se puede completar.</small>}
+            {/* (2026-12-03) Ya pedida: se puede corregir; el pedido de tela no cambia y al guardar se avisa. */}
+            {pedida && <small className="pv-aviso-pedido">Ya pedida (PT {linea.tela_pedidos.map(t => t.id).join(', ')}). Si la cambias, ese pedido no cambia: avísale al proveedor de la tela o anúlalo en Telas.</small>}
             <div className="pv-tela__acciones">
                 {copiarTela && lleva && <button type="button" className="pv-link pv-tela__copiar" onClick={copiarTela}>Usar esta tela en las demás piezas del conjunto</button>}
                 {modo === 'aparte' && !pedida && (
@@ -333,8 +344,13 @@ function TelaProducto({ linea, n, cambiar, proveedores, grupos = [], requiere = 
 
 // «Cojines incluidos» (2026-10-15): un producto con «Decorativos x2» cubre 2 decorativos por
 // unidad (grupo 1 o 2 sin cobro; desde grupo 3, la diferencia). El servidor lo aplica al guardar.
-function NotaDecorativos({ da, incluido, esDecorativo }) {
-    if (da) return <small className="pv-decorativos">Incluye {da * 1} decorativos por unidad (línea Decorativos, grupo 1 o 2 sin cobro).</small>;
+function NotaDecorativos({ da, incluido, esDecorativo, agregar }) {
+    // (2026-12-03) «Agregar cojines»: se eligen de Decorativos y así se pueden pedir a su proveedor.
+    if (da) return (
+        <small className="pv-decorativos">Incluye {da * 1} cojines por unidad (línea Decorativos, grupo 1 o 2 sin cobro).
+            {agregar && <> <button type="button" className="pv-link" onClick={agregar}>Agregar los cojines</button> para poder pedirlos.</>}
+        </small>
+    );
     if (incluido) return <small className="pv-decorativos">Incluido{incluido.unidades > 1 ? `s ${incluido.unidades}` : ''} por «Cojines incluidos»: −{formatCOP(incluido.valor)} en la lista.</small>;
     if (esDecorativo) return <small className="pv-decorativos pv-muted">Decorativo: si otro producto trae «Cojines incluidos», al guardar se descuenta.</small>;
     return null;
@@ -437,7 +453,7 @@ function CostoEspecial({ linea, n, cambiar, grupos = [], faltas = {} }) {
     );
 }
 
-function EditorProducto({ ventaId, linea, indice, numero, cambiar, quitar, hasPermission, proveedoresTela, grupos = [], enConjunto = false, faltas = {}, copiarTela, actualizarPrecio }) {
+function EditorProducto({ ventaId, linea, indice, numero, cambiar, quitar, hasPermission, proveedoresTela, grupos = [], enConjunto = false, faltas = {}, copiarTela, actualizarPrecio, agregarCojines }) {
     const catalogo = useQuery({
         queryKey: ['productos-venta-catalogo', 'detalle', linea.variante],
         queryFn: ({ signal }) => buscarProductosVenta({ id: linea.variante }, { signal }),
@@ -465,8 +481,12 @@ function EditorProducto({ ventaId, linea, indice, numero, cambiar, quitar, hasPe
         // Producto nuevo: los opcionales «habilitados» en la lista llegan ya seleccionados.
         const pre = (m.opcionales || []).filter(o => o.preseleccionado).map(o => o.id);
         if (!linea.id && !linea.opcionales?.length && pre.length) cambiar({ opcionales: pre }, false);
-        cambiar({ _requiere_grupo: Boolean(m.tela) }, false);
+        cambiar({ _requiere_grupo: Boolean(m.tela), es_decorativo: Boolean(m.es_decorativo) }, false);
     }, [enLista, linea.variante]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Cuántos cojines trae (para «Agregar cojines incluidos»): según lo elegido mientras se edita.
+    useEffect(() => {
+        if (meta && Boolean(cupoDecorativos) !== Boolean(linea.da_decorativos)) cambiar({ da_decorativos: cupoDecorativos > 0 }, false);
+    }, [cupoDecorativos, meta]); // eslint-disable-line react-hooks/exhaustive-deps
     // El precio de lista se calcula solo con lo elegido (sin botón). Solo cuentan los
     // recargos completos, para no fallar mientras se escribe.
     const calc = entrada(linea);
@@ -486,7 +506,7 @@ function EditorProducto({ ventaId, linea, indice, numero, cambiar, quitar, hasPe
         }, 350);
         return () => { clearTimeout(t); c.abort(); };
     }, [clave, meta]); // eslint-disable-line react-hooks/exhaustive-deps
-    const conPedidos = !!linea.pedidos?.length || !!linea.inventario_origen;
+    const conPedidos = !!linea.pedidos?.length;
     const cant = Number(linea.cantidad) || 1;
     // Opcionales con unidades (2026-11-10): como en la consulta de la lista de precios, un id
     // repetido es otra unidad (p. ej. 2 reclinos en un sofá de 3), hasta el máximo del cargo.
@@ -496,6 +516,7 @@ function EditorProducto({ ventaId, linea, indice, numero, cambiar, quitar, hasPe
     const cambiarRecargo = (i, patch) => cambiar({ adicionales: linea.adicionales.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
     const n = numero;
     const nFaltas = Object.keys(faltas).length;
+    const soloPendientes = nFaltas > 0 && !bloquea(faltas); // datos para pedir: no impiden guardar
     const verDetalle = abierto || nFaltas > 0;
     const todosLosGrupos = gruposPrecio.length ? gruposPrecio : grupos;
     // Estado de cada sección (siempre visible, como guía), con las mismas reglas de guardar.
@@ -507,7 +528,7 @@ function EditorProducto({ ventaId, linea, indice, numero, cambiar, quitar, hasPe
     const hayExtras = !porCosto && (!!meta?.opcionales?.length || puedeAjustar);
 
     return (
-        <article className={conFalta(`pv-card${enConjunto ? ' pv-card--pieza' : ''}${verDetalle ? ' is-abierto' : ''}`, nFaltas)} aria-label={`Producto ${n}`}>
+        <article className={`pv-card${enConjunto ? ' pv-card--pieza' : ''}${verDetalle ? ' is-abierto' : ''}${nFaltas ? (soloPendientes ? ' is-pendiente' : ' is-falta') : ''}`} aria-label={`Producto ${n}`}>
             {catalogo.isError && <p className="pv-error" role="alert">No se pudo verificar la subcategoría. <button type="button" className="pv-link" onClick={() => catalogo.refetch()}>Reintentar</button></p>}
             <header className="pv-card__cabeza">
                 <span className="pv-num">{n}</span>
@@ -524,7 +545,8 @@ function EditorProducto({ ventaId, linea, indice, numero, cambiar, quitar, hasPe
                         <Paso ok={listo.compra} texto="Compra" /><Paso ok={listo.tela} texto="Tela / Cuero" /><Paso ok={listo.textos} texto="Textos" />
                         {meta?.juego && <small className="pv-juego" title="Juego: se vende y se pide como un solo producto">Incluye {meta.juego}</small>}
                         {especial && <small className="pv-juego" title={porCosto ? 'Precio de lista = costo × multiplicador general' : 'Precio de lista autorizado'}>Producto especial</small>}
-                        {nFaltas > 0 && <span className="pv-faltan-chip">Falta{nFaltas === 1 ? '' : 'n'} {nFaltas} dato{nFaltas === 1 ? '' : 's'}</span>}
+                        {nFaltas > 0 && <span className={`pv-faltan-chip${soloPendientes ? ' is-pendiente' : ''}`} title={soloPendientes ? 'Se puede guardar y pedir lo que esté listo; la gestión no se finaliza sin estos datos' : undefined}>
+                            Falta{nFaltas === 1 ? '' : 'n'} {nFaltas} dato{nFaltas === 1 ? '' : 's'}{soloPendientes ? ' para pedir' : ''}</span>}
                     </div>
                 </div>
                 <Cantidad valor={linea.cantidad} n={n} falta={faltas.cantidad} cambiar={v => cambiar({ cantidad: v })} />
@@ -538,11 +560,11 @@ function EditorProducto({ ventaId, linea, indice, numero, cambiar, quitar, hasPe
                     <button type="button" className="pv-icono pv-icono--abrir" aria-expanded={verDetalle} aria-label={`${verDetalle ? 'Ocultar' : 'Ver'} detalles del producto ${n}`}
                         title={verDetalle ? 'Ocultar detalles' : 'Ver y editar'} onClick={() => setAbierto(a => !a)} disabled={nFaltas > 0}><FaChevronDown /></button>
                     <button type="button" className="pv-icono" onClick={quitar} disabled={conPedidos}
-                        title={conPedidos ? 'Ya tiene pedido o unidad de bodega: no se puede quitar' : 'Quitar producto'} aria-label={`Quitar producto ${n}`}><FaTimes /></button>
+                        title={conPedidos ? 'Ya tiene pedido: no se puede quitar' : 'Quitar producto'} aria-label={`Quitar producto ${n}`}><FaTimes /></button>
                 </div>
             </header>
             {(cupoDecorativos > 0 || linea.decorativos_incluidos || meta?.es_decorativo) && (
-                <NotaDecorativos da={cupoDecorativos} incluido={linea.decorativos_incluidos} esDecorativo={meta?.es_decorativo} />
+                <NotaDecorativos da={cupoDecorativos} incluido={linea.decorativos_incluidos} esDecorativo={meta?.es_decorativo} agregar={agregarCojines} />
             )}
             <NotaTransporte compartido={linea.transporte_compartido} />
             {precio.vigente && !linea.recalcular && actualizarPrecio && (
@@ -554,6 +576,7 @@ function EditorProducto({ ventaId, linea, indice, numero, cambiar, quitar, hasPe
 
             {!verDetalle ? (
                 <p className="pv-card__resumen">
+                    {!!linea.exhibicion?.length && <span><b>Exhibición</b> {linea.exhibicion.map(u => u.id).join(', ')} · {reposicionTexto(linea).toLowerCase()}</span>}
                     <span><b>Compra</b> {linea.referencia_nombre || <em className="pv-aviso">sin referencia</em>}</span>
                     <span><b>Tela / Cuero</b> {resumenTela(linea, todosLosGrupos)}</span>
                     <span><b>Proveedor</b> {linea.sin_texto_proveedor ? 'no aplica' : linea.texto_proveedor || <em className="pv-aviso">sin texto</em>}</span>
@@ -561,6 +584,10 @@ function EditorProducto({ ventaId, linea, indice, numero, cambiar, quitar, hasPe
                 </p>
             ) : (
                 <div className="pv-card__cuerpo">
+                    <section className="pv-sec pv-sec--origen" aria-label={`De dónde sale el producto ${n}`}>
+                        <h6 className="pv-sec__titulo" title="Si se pide al proveedor o se vende la pieza de exhibición">Sale de</h6>
+                        <Exhibicion ventaId={ventaId} linea={linea} n={n} cambiar={cambiar} faltas={faltas} />
+                    </section>
                     {porCosto && (
                         <section className="pv-sec pv-sec--costo" aria-label={`Costo del producto ${n}`}>
                             <h6 className="pv-sec__titulo" title="El precio de lista sale de este costo">Costo</h6>
@@ -674,6 +701,13 @@ const lineaCostosConjunto = (p, conj) => {
         tela_modo: 'no_aplica', sin_texto_proveedor: true, clave: crypto.randomUUID(), ...conj });
 };
 const esCostoConjunto = (l) => (l.tipo || 'producto') !== 'producto' && Boolean(l.juego);
+// «Cojines incluidos» (2026-12-03): los que traen los productos (2 por unidad) frente a los
+// cojines de Decorativos ya agregados, que son los que se pueden pedir al proveedor.
+const cuentaCojines = (lineas) => {
+    const cupo = lineas.reduce((n, l) => n + ((l.tipo || 'producto') === 'producto' && l.da_decorativos ? 2 * (Number(l.cantidad) || 0) : 0), 0);
+    const puestos = lineas.reduce((n, l) => n + (l.es_decorativo ? Number(l.cantidad) || 0 : 0), 0);
+    return { cupo, faltan: Math.max(cupo - puestos, 0) };
+};
 function CostosConjunto({ costos, verPrecios = true, quitar }) {
     if (!costos.length) return null;
     return (
@@ -705,7 +739,7 @@ function EditorConjunto({ nombre, cantidad, piezas, costos = [], faltaNombre, fa
     const costosOpcionales = !!metaJuego?.costos_conjunto_opcional;
     const total = [...piezas, ...costos].reduce((s, l) => s + (Number(l.precio_lista_unitario) || 0) * (Number(l.cantidad) || 0), 0);
     const proveedores = [...new Set(piezas.map(l => l.proveedor_nombre).filter(Boolean))];
-    const bloqueado = piezas.some(l => l.pedidos?.length || l.inventario_origen);
+    const bloqueado = piezas.some(l => l.pedidos?.length);
     const [abierto, setAbierto] = useState(() => piezas.some(l => !l.id));
     const debeAbrir = !!faltaNombre || faltan > 0;
     useEffect(() => { if (debeAbrir) setAbierto(true); }, [debeAbrir]);
@@ -871,9 +905,10 @@ function Servicios({ lineas, verPrecios }) {
 
 function estadoDe(l) {
     const pedidas = l.pedidas || 0;
+    const exhibicion = l.exhibicion?.length || 0;
     const recibidas = (l.pedidos || []).reduce((s, p) => s + (p.recibidas || 0), 0);
-    if (l.inventario_origen) return { tono: 'ok', texto: 'De bodega' };
-    if (l.por_pedir === 0 && recibidas >= l.cantidad) return { tono: 'ok', texto: 'Recibido' };
+    if (exhibicion && !pedidas && l.por_pedir === 0) return { tono: 'ok', texto: 'De exhibición' };
+    if (l.por_pedir === 0 && recibidas + exhibicion >= l.cantidad) return { tono: 'ok', texto: 'Recibido' };
     if (l.por_pedir === 0) return { tono: 'curso', texto: `Pedido · ${recibidas}/${pedidas} recibidos` };
     if (pedidas) return { tono: 'curso', texto: `Pedidos ${pedidas} · faltan ${l.por_pedir}` };
     return { tono: 'pendiente', texto: `Por pedir ${l.por_pedir}` };
@@ -946,6 +981,10 @@ function TarjetaProducto({ l, verPrecios, pieza = false }) {
                 {verPrecios && <span className="pv-tj__precio" title="Precio de lista">{l.precio_lista_unitario ? formatCOP(Number(l.precio_lista_unitario) * l.cantidad) : '—'}</span>}
             </header>
             <dl className="pv-tj__datos">
+                {!!l.exhibicion?.length && <div><dt>Exhibición</dt><dd>
+                    <b>{l.exhibicion.map(u => u.id).join(', ')}</b>{' '}
+                    <span className={`pv-tela-chip ${l.reposicion_op || ['no', 'despues'].includes(l.reposicion) ? 'is-registrada' : 'is-falta'}`}
+                        title={l.reposicion_texto ? `La nueva: ${l.reposicion_texto}` : undefined}>{reposicionTexto(l)}</span></dd></div>}
                 <div><dt>Se compra a</dt><dd>{l.referencia_nombre
                     ? <><b>{l.proveedor_nombre || l.referencia_nombre}</b>{l.proveedor_nombre && <span className="pv-muted"> · ref. {l.referencia_nombre}</span>}</>
                     : <em className="pv-aviso">Sin referencia</em>}</dd></div>
@@ -1042,6 +1081,8 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
     const [vinculos, setVinculos] = useState({});
     const [intentoGuardar, setIntentoGuardar] = useState(false);
     const [faltasServidor, setFaltasServidor] = useState({});
+    // (2026-12-03) Lo ya pedido que se cambió: se guardó, pero hay que avisarle al proveedor.
+    const [avisos, setAvisos] = useState([]);
     const { usuario } = useContext(AppContext) || {};
     const [catalogoTela, setCatalogoTela] = useState({ proveedores: [] });
     const [gruposTela, setGruposTela] = useState([]);
@@ -1074,7 +1115,7 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
 
     const ejecutar = async (nombre, fn) => {
         if (mutex.current) return;
-        mutex.current = true; setOcupado(nombre); setError(''); setMensaje('');
+        mutex.current = true; setOcupado(nombre); setError(''); setMensaje(''); setAvisos([]);
         try { await fn(); } catch (e) { setError(errorTexto(e)); } finally { mutex.current = false; setOcupado(''); }
     };
     // Reintentar el mismo envío reutiliza la clave: no duplica productos ni pedidos.
@@ -1083,8 +1124,9 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
         if (intento.current?.huella !== huella) intento.current = { huella, key: crypto.randomUUID() };
         return API.post(url, body, { headers: { 'Idempotency-Key': intento.current.key } });
     };
+    // `_editada`: lo cambió el asesor. Un producto guardado sin tocar nunca impide guardar.
     const cambiar = (i, patch, marcar = true) => {
-        setLineas(ls => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+        setLineas(ls => ls.map((l, idx) => (idx === i ? { ...l, ...patch, ...(marcar ? { _editada: true } : {}) } : l)));
         if (marcar) { setMensaje(''); setFaltasServidor(f => (f[i] ? { ...f, [i]: undefined } : f)); }
     };
     const nombreLinea = (l, i) => (l.tipo && l.tipo !== 'producto'
@@ -1099,17 +1141,22 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
     }, 0);
     const guardar = () => {
         setIntentoGuardar(true);
-        const conFaltas = lineas.map((l, i) => [i, faltantesDe(l, gruposTela)]).filter(([, f]) => Object.keys(f).length);
-        if (conFaltas.length) {
+        // Solo frena lo que define el precio; los datos para pedir quedan pendientes (2026-12-03).
+        const faltas = lineas.map((l, i) => [i, faltantesDe(l, gruposTela)]).filter(([, f]) => Object.keys(f).length);
+        const resumen = (lista) => lista.map(([i, f]) => `${nombreLinea(lineas[i], i)}: ${Object.keys(f).map(nombreCampo).join(', ')}`).join(' · ');
+        const bloqueadas = faltas.map(([i, f]) => [i, soloBloqueantes(f)]).filter(([, f]) => Object.keys(f).length);
+        if (bloqueadas.length) {
             setMensaje('');
-            setError(`No se guardó: faltan datos en ${conFaltas.map(([i, f]) => `${nombreLinea(lineas[i], i)}: ${Object.keys(f).map(nombreCampo).join(', ')}`).join(' · ')}.`);
+            setError(`No se guardó: faltan datos del precio en ${resumen(bloqueadas)}.`);
             irAlPrimerFaltante();
             return;
         }
         ejecutar('guardar', async () => {
             try {
                 const r = await postSeguro(`/ventas/${ventaId}/productos/`, { revision: datos.revision, lineas: lineas.map(entrada) });
-                recibir(r.data); setEditando(false); setMensaje(lineas.length ? 'Productos guardados. El descuento se calculó con los precios de lista.' : 'Se quitaron todos los productos de la venta.');
+                recibir(r.data); setEditando(false); setAvisos(r.data.avisos || []);
+                setMensaje(!lineas.length ? 'Se quitaron todos los productos de la venta.' : `Productos guardados. El descuento se calculó con los precios de lista.${faltas.length
+                    ? ` Quedan datos por completar (${resumen(faltas)}): ya puedes pedir lo que esté listo; la gestión no se finaliza sin ellos.` : ''}`);
                 await onActualizada?.();
             } catch (e) {
                 // Errores por campo del servidor: se señalan igual que los locales.
@@ -1138,7 +1185,8 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
     });
     const cancelar = () => { if (window.confirm('¿Descartar los cambios de productos?')) { setLineas(marcarPorCosto(datos.lineas)); setEditando(false); setBuscando(false); setError(''); setIntentoGuardar(false); setFaltasServidor({}); } };
     // Solo la lista de precios define los conjuntos y sus piezas; Ventas los agrega completos.
-    const agregarDelCatalogo = (p) => {
+    // `extra` (2026-12-03): los cojines incluidos llegan con la cantidad que falta agregar.
+    const agregarDelCatalogo = (p, extra = {}) => {
         const clave = p.piezas?.length ? crypto.randomUUID() : '';
         const coleccion = p.referencia_nombre || String(p.nombre).split(' · ')[0];
         const veces = 1;
@@ -1152,11 +1200,12 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
                 cantidad: pz.cantidad * veces, clave: crypto.randomUUID(), ...conj })), ...costos]
             : [nueva({ variante: p.id, referencia: p.referencia || null,
                 producto_nombre: p.referencia_nombre || p.nombre, variante_nombre: p.subcategoria_nombre || '',
-                clave: crypto.randomUUID(), ...conj })];
+                es_decorativo: Boolean(p.es_decorativo), da_decorativos: Boolean(p.decorativos_incluidos),
+                clave: crypto.randomUUID(), ...conj, ...extra })];
         setLineas(ls => [...ls, ...nuevas]);
         setBuscando(false);
     };
-    const enConjunto = (clave, fn) => { setLineas(ls => ls.map(l => (l.conjunto === clave ? { ...l, ...fn(l) } : l))); setMensaje(''); };
+    const enConjunto = (clave, fn) => { setLineas(ls => ls.map(l => (l.conjunto === clave ? { ...l, ...fn(l), _editada: true } : l))); setMensaje(''); };
     const conjuntoOps = (clave) => ({
         renombrar: (nombre) => enConjunto(clave, () => ({ conjunto_nombre: nombre })),
         // Cuántos conjuntos iguales: cada pieza conserva su cantidad por conjunto.
@@ -1184,7 +1233,7 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
             tela_color: o.tela_color, tela_proveedor: o.tela_proveedor, tela_proveedor_nombre: o.tela_proveedor_nombre, tela_costo: o.tela_costo,
             tela_grupo: o.tela_grupo || o.grupo_catalogo || null };
         setLineas(ls => ls.map((l, j) => (j !== i && l.conjunto === o.conjunto && !l.tela_pedidos?.length && (l._requiere_grupo || (l.tela_modo && l.tela_modo !== 'no_aplica'))
-            ? { ...l, ...campos, ...(l._requiere_grupo ? { grupo_catalogo: campos.tela_grupo } : {}) } : l)));
+            ? { ...l, ...campos, ...(l._requiere_grupo ? { grupo_catalogo: campos.tela_grupo } : {}), _editada: true } : l)));
         setMensaje('La tela se copió a las demás piezas del conjunto. Revisa la cantidad de cada una.');
     };
     const agregarAdicional = (tipo) => setLineas(ls => [...ls, nueva({ tipo, clave: crypto.randomUUID(), tela_modo: 'no_aplica', sin_texto_proveedor: true,
@@ -1195,13 +1244,18 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
     const visibles = editando ? lineas : datos.lineas;
     const totalLista = visibles.reduce((s, l) => s + (Number(l.precio_lista_unitario) || 0) * (Number(l.cantidad) || 0), 0);
     const pendientes = datos.lineas.filter(l => l.por_pedir > 0);
+    // Reposición de la exhibición vendida (2026-12-03): va en una orden de exhibición aparte.
+    const reposiciones = datos.lineas.filter(l => l.reposicion_por_pedir > 0);
     const margenes = datos.lineas.map(l => l.margen).filter(m => m != null);
     const margen = hasPermission('VER_MARGENES') && margenes.length ? margenes.reduce((s, m) => s + Number(m), 0) : null;
-    const unidadesPorPedir = pendientes.reduce((s, l) => s + l.por_pedir, 0);
+    const unidadesPorPedir = pendientes.reduce((s, l) => s + l.por_pedir, 0) + reposiciones.reduce((s, l) => s + l.reposicion_por_pedir, 0);
     const telasPorPedir = datos.lineas.filter(telaPorPedir);
     const esProducto = (l) => (l.tipo || 'producto') === 'producto';
     const productosVista = datos.lineas.filter(esProducto);
     const productosEditados = lineas.filter(esProducto);
+    const cojinesEdicion = cuentaCojines(lineas);
+    const cojinesVista = cuentaCojines(datos.lineas);
+    const abrirCojines = () => setBuscando('decorativos');
 
     return (
         <section className="pv" aria-label="Productos de la venta">
@@ -1209,7 +1263,7 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
                 <h4>Productos <span className="pv-contador">{(editando ? productosEditados : productosVista).length}</span></h4>
                 {verPrecios && <Resumen lista={totalLista} venta={Number(datos.valor_total)} margen={editando ? null : margen} />}
                 {puedeEditar && !editando && (
-                    <Button size="sm" variant="secondary" icon={datos.lineas.length ? FaEdit : FaPlus} onClick={() => { queryClient.prefetchInfiniteQuery(consultaCatalogo('')); setEditando(true); setMensaje(''); if (!datos.lineas.length) setBuscando(true); }}>
+                    <Button size="sm" variant="secondary" icon={datos.lineas.length ? FaEdit : FaPlus} onClick={() => { queryClient.prefetchInfiniteQuery(consultaCatalogo('')); setEditando(true); setMensaje(''); setAvisos([]); if (!datos.lineas.length) setBuscando(true); }}>
                         {datos.lineas.length ? 'Editar productos' : 'Agregar productos'}
                     </Button>
                 )}
@@ -1222,10 +1276,16 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
                 {/409|cambiaron/i.test(error) && <button type="button" className="pv-link" onClick={() => ejecutar('recargar', async () => { await cargar(); setEditando(false); })}>Recargar y descartar mis cambios</button>}
             </div>}
             {mensaje && <p className="pv-ok" role="status">{mensaje}</p>}
+            {avisos.length > 0 && (
+                <div className="pv-avisos" role="status">
+                    <strong>Se guardó, pero esto ya estaba pedido: avísale al proveedor.</strong>
+                    <ul>{avisos.map(a => <li key={a}>{a}</li>)}</ul>
+                </div>
+            )}
 
             {editando ? (
                 <div className="pv-editor">
-                    <p className="pv-guia">Cada producto necesita tres cosas: <b>a quién se compra</b>, <b>si lleva tela o cuero</b> y <b>el texto para el proveedor</b>. Las marcas ✓ te dicen qué está listo.</p>
+                    <p className="pv-guia">Cada producto necesita tres cosas: <b>a quién se compra</b>, <b>si lleva tela o cuero</b> y <b>el texto para el proveedor</b>. Las marcas ✓ te dicen qué está listo. Si el cliente se lleva la pieza de exhibición, elígela en <b>Sale de</b>.</p>
                     {/* Tarjetas en grilla (2026-10-24): varias por fila en pantallas anchas. */}
                     <div className="pv-editor__productos">
                     {bloques(lineas.map((l, i) => ({ ...l, _i: i })).filter(esProducto)).map(b => {
@@ -1233,7 +1293,7 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
                             const i = l._i;
                             return <EditorProducto key={l.id || l.clave || `nueva-${i}`} ventaId={ventaId} linea={lineas[i]} indice={i} numero={lineas.slice(0, i + 1).filter(esProducto).length}
                                 hasPermission={hasPermission} proveedoresTela={catalogoTela.proveedores} grupos={gruposTela} enConjunto={!!l.conjunto} faltas={faltasDe(lineas[i], i)}
-                                copiarTela={l.conjunto && lineas.filter(x => x.conjunto === l.conjunto).length > 1 ? () => copiarTela(i) : undefined}
+                                copiarTela={l.conjunto && lineas.filter(x => x.conjunto === l.conjunto).length > 1 ? () => copiarTela(i) : undefined} agregarCojines={abrirCojines}
                                 actualizarPrecio={l.conjunto ? () => enConjunto(l.conjunto, () => ({ recalcular: true })) : () => cambiar(i, { recalcular: true })}
                                 cambiar={(p, m) => cambiar(i, p, m)} quitar={() => setLineas(ls => ls.filter((_, idx) => idx !== i))} />;
                         };
@@ -1250,8 +1310,12 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
                         );
                     })}
                     </div>
-                    {buscando ? (
-                        <BuscadorCatalogo cerrar={() => setBuscando(false)} alElegir={agregarDelCatalogo} />
+                    {buscando === 'decorativos' ? (
+                        <BuscadorCatalogo key="cojines" decorativos cerrar={() => setBuscando(false)}
+                            titulo={`Cojines incluidos${cojinesEdicion.faltan ? `: faltan ${cojinesEdicion.faltan}` : ''}. Elige el cojín y luego su tela; en grupo 1 o 2 no se cobra.`}
+                            alElegir={(p) => agregarDelCatalogo(p, { cantidad: Math.max(cojinesEdicion.faltan, 1) })} />
+                    ) : buscando ? (
+                        <BuscadorCatalogo key="catalogo" cerrar={() => setBuscando(false)} alElegir={agregarDelCatalogo} />
                     ) : (
                         <div className="pv-agregar" role="group" aria-label="Agregar a la venta">
                             <button type="button" className="pv-agregar__op" onClick={() => setBuscando(true)}>
@@ -1261,6 +1325,12 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
                             <button type="button" className="pv-agregar__op" onClick={() => setLineas(ls => [...ls, nueva({ clave: crypto.randomUUID(), _por_costo: true, costo_especial: null, metraje_especial: null })])}>
                                 <FaBoxOpen aria-hidden="true" /><span><strong>Producto especial</strong><small>No está en la lista: pones el costo y se calcula el precio de lista</small></span>
                             </button>
+                            {cojinesEdicion.cupo > 0 && (
+                                <button type="button" className="pv-agregar__op" onClick={abrirCojines}>
+                                    <FaLayerGroup aria-hidden="true" /><span><strong>Agregar cojines incluidos</strong>
+                                        <small>{cojinesEdicion.faltan ? `Faltan ${cojinesEdicion.faltan} de ${cojinesEdicion.cupo}: se piden a su proveedor y en grupo 1 o 2 no se cobran` : `Ya están los ${cojinesEdicion.cupo} cojines incluidos`}</small></span>
+                                </button>
+                            )}
                         </div>
                     )}
                     <div className="pv-adicionales">
@@ -1313,7 +1383,7 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
                             <select value={vinculos[p.detalle] || ''} aria-label={`Producto de la OP ${p.pedido} (${p.referencia_nombre})`} disabled={!puedeEditar || !!ocupado}
                                 onChange={e => setVinculos(v => ({ ...v, [p.detalle]: e.target.value }))}>
                                 <option value="">¿A qué producto corresponde?</option>
-                                {productosVista.filter(l => !l.inventario_origen).sort((a, b) => (b.referencia === p.referencia) - (a.referencia === p.referencia)).map(l => (
+                                {productosVista.filter(l => !todoDeExhibicion(l)).sort((a, b) => (b.referencia === p.referencia) - (a.referencia === p.referencia)).map(l => (
                                     <option key={l.id} value={l.id}>{l.cantidad} × {l.producto_nombre}{l.referencia_nombre ? ` (ref. ${l.referencia_nombre})` : ''}{l.referencia === p.referencia ? ' — misma referencia' : ''}</option>
                                 ))}
                                 <option value="ninguno">No es de un producto de esta venta</option>
@@ -1330,7 +1400,7 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
             )}
 
             {!editando && bloque === 'proveedor' && (
-                <PedirProveedor datos={datos} pendientes={pendientes} ocupado={ocupado} ejecutar={ejecutar} postSeguro={postSeguro}
+                <PedirProveedor datos={datos} pendientes={pendientes} reposiciones={reposiciones} ocupado={ocupado} ejecutar={ejecutar} postSeguro={postSeguro}
                     cancelar={() => setBloque(null)} alCrear={alCrear} />
             )}
             {!editando && bloque === 'telas' && (
@@ -1340,10 +1410,16 @@ export default function ProductosVenta({ ventaId, hasPermission, onActualizada }
 
             {!editando && !bloque && datos.lineas.length > 0 && (
                 <div className="pv-acciones">
-                    {puedePedir && pendientes.length > 0 && (
+                    {puedePedir && (pendientes.length > 0 || reposiciones.length > 0) && (
                         <Button size="sm" icon={FaTruck} disabled={!!ocupado || !!datos.pedidos_sin_vincular?.length}
                             onClick={() => setBloque('proveedor')}>
-                            Preparar pedido{pendientes.length > 1 ? 's' : ''} ({unidadesPorPedir} u.)
+                            Preparar pedido{pendientes.length + reposiciones.length > 1 ? 's' : ''} ({unidadesPorPedir} u.)
+                        </Button>
+                    )}
+                    {puedeEditar && cojinesVista.faltan > 0 && (
+                        <Button size="sm" variant="secondary" icon={FaLayerGroup} disabled={!!ocupado} title="Los productos traen cojines incluidos que aún no están en la venta: agrégalos para poder pedirlos"
+                            onClick={() => { queryClient.prefetchInfiniteQuery(consultaCatalogo('', true)); setEditando(true); setMensaje(''); setAvisos([]); abrirCojines(); }}>
+                            Agregar cojines incluidos ({cojinesVista.faltan})
                         </Button>
                     )}
                     {hasPermission('CREAR_PEDIDO_TELA') && telasPorPedir.length > 0 && (

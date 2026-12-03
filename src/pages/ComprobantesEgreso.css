@@ -133,11 +133,16 @@
 
 .modern-table {
   width: 100%;
-  /* table-layout: fixed + anchos por columna + elipsis en las celdas de texto
-     garantiza que la tabla NUNCA se desborde del contenedor, sin importar qué
-     tan largo sea un nombre de proveedor o un concepto — nada de scroll horizontal. */
-  table-layout: fixed;
   border-collapse: collapse;
+}
+
+/* table-layout: fixed + anchos por columna + elipsis en las celdas de texto
+   garantiza que la tabla NUNCA se desborde del contenedor, sin importar qué
+   tan largo sea un nombre de proveedor o un concepto — nada de scroll horizontal.
+   (2026-12-03) Solo en esta página: los estilos quedan cargados al cambiar de pantalla
+   y en Recibos de caja (sin anchos por columna) partía cada texto en varias líneas. */
+.comprobantes-page .modern-table {
+  table-layout: fixed;
 }
 
 .th-ce-id { width: 9%; }

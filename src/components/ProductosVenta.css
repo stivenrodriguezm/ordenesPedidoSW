@@ -195,6 +195,16 @@
 .pv-ed.is-falta { border-color: var(--danger-line); }
 .pv-falta-msg { display: block; color: var(--danger); font-size: 0.72rem; font-weight: 500; }
 .pv-faltan-chip { flex-shrink: 0; padding: 1px 8px; border-radius: 999px; background: var(--danger-soft); color: var(--danger); font-size: 0.7rem; font-weight: 600; }
+/* (2026-12-03) Dato pendiente para pedir: ámbar, no impide guardar. */
+.pv-faltan-chip.is-pendiente { background: var(--warning-soft); color: var(--warning); }
+.pv-pendiente-msg { display: block; color: var(--warning); font-size: 0.72rem; font-weight: 500; }
+.pv .pv-campo.is-pendiente > input:not([type=checkbox]), .pv .pv-campo.is-pendiente > select, .pv .pv-campo.is-pendiente > textarea,
+.pv .pv-campo.is-pendiente .pv-ref select, .pv input.is-pendiente { border-color: var(--warning-line); background: var(--warning-soft); }
+.pv-tela.is-pendiente .pv-segmento { border-color: var(--warning-line); }
+.pv-card.is-pendiente { border-color: var(--warning-line); }
+.pv-aviso-pedido { display: block; margin-top: 0.35rem; color: var(--warning); font-size: 0.72rem; }
+.pv-avisos { margin-top: 0.5rem; padding: 0.45rem 0.7rem; border: 1px solid var(--warning-line); border-radius: var(--r-sm); background: var(--warning-soft); color: var(--warning); font-size: 0.78rem; }
+.pv-avisos ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 
 /* Servicios y ajustes de la venta */
 .pv-adicionales { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.6rem 0.75rem; border: 1px dashed var(--border-strong, var(--gray-300)); border-radius: var(--r-lg); }
@@ -222,10 +232,37 @@
 .pv-orden__cabeza { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem 0.8rem; }
 .pv-orden__cabeza > strong { flex: 1 1 160px; font-size: 0.85rem; align-self: center; }
 .pv-campo--tela { width: 8.5rem; }
-.pv-orden__producto { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) minmax(0, 2fr); gap: 0.5rem; align-items: start; padding-top: 0.45rem; border-top: 1px solid var(--gray-100); }
-.pv-orden__ref { display: flex; flex-direction: column; padding-top: 1.2rem; }
-.pv-orden__ref span { font-weight: 600; }
+.pv-orden__producto { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); gap: 0.5rem 0.8rem; align-items: start; padding-top: 0.45rem; border-top: 1px solid var(--gray-100); }
+/* Referencia y subcategoría (2026-12-03): cada una con su título, como los demás campos de la orden. */
+.pv-orden__ref, .pv-orden__subcategoria { min-width: 0; }
+.pv-orden__ref strong { font-size: 0.86rem; font-weight: 600; overflow-wrap: anywhere; }
 .pv-orden__ref small { color: var(--pv-tenue); font-size: 0.72rem; }
+.pv-orden__subcategoria .pv-orden__sub { align-self: flex-start; max-width: 100%; padding: 0.15rem 0.55rem; border-radius: 999px; background: var(--accent-soft, var(--gray-100)); color: var(--pv-texto); font-size: 0.8rem; font-weight: 600; overflow-wrap: anywhere; }
+.pv-orden__subcategoria em { font-size: 0.78rem; }
+.pv-orden__si { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 32px; font-size: 0.82rem; font-weight: 600; }
+.pv-orden--exhibicion { border-color: var(--gold-light, var(--pv-borde)); background: var(--surface-muted, var(--surface)); }
+.pv-orden__tipo { display: block; margin-top: 0.1rem; color: var(--gold-dark, var(--pv-tenue)); font-size: 0.72rem; font-weight: 600; }
+
+/* Exhibición vendida (2026-12-03): se pide al proveedor o se vende la pieza de la sala. */
+.pv-exh { display: flex; flex-direction: column; gap: 0.45rem; min-width: 0; }
+.pv-exh__titulo { color: var(--pv-tenue); font-size: 0.66rem; font-weight: 600; }
+.pv-exh__piezas, .pv-exh__reponer { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.45rem 0.55rem; border: 1px solid var(--gray-100); border-radius: var(--r-sm); background: var(--pv-suave); }
+.pv-exh__piezas.is-falta { border-color: var(--danger-line); }
+.pv-exh__reponer.is-pendiente { border-color: var(--warning-line); }
+.pv-exh__lista { display: flex; flex-direction: column; gap: 0.25rem; max-height: 220px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.pv-exh__pieza { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; padding: 0.35rem 0.5rem; border: 1px solid var(--pv-borde); border-radius: var(--r-sm); background: var(--surface); cursor: pointer; }
+.pv-exh__pieza:hover { border-color: var(--accent-line); }
+.pv-exh__pieza.is-elegida { border-color: var(--pv-acento); box-shadow: inset 3px 0 0 var(--pv-acento); }
+.pv-exh__pieza input { margin: 0; }
+.pv-exh__codigo { padding: 0 0.4rem; border-radius: var(--r-sm); background: var(--gray-100); font-family: var(--font-mono, monospace); font-size: 0.74rem; font-weight: 700; }
+.pv-exh__datos { display: flex; flex-direction: column; min-width: 0; }
+.pv-exh__datos strong { font-size: 0.8rem; }
+.pv-exh__datos small { color: var(--gray-600); font-size: 0.72rem; overflow-wrap: anywhere; }
+.pv-exh__zona { color: var(--pv-tenue); font-size: 0.7rem; white-space: nowrap; }
+.pv-exh__buscar { display: flex; align-items: center; gap: 0.4rem; color: var(--pv-tenue); font-size: 0.72rem; }
+.pv-exh__buscar input { flex: 1; min-width: 0; }
+.pv-exh__resto { margin: 0; color: var(--gray-700); font-size: 0.74rem; }
+.pv-exh__nueva { margin-top: 0.1rem; }
 
 /* Pedir telas */
 .pv-telas { display: flex; flex-direction: column; gap: 0.4rem; }
@@ -242,6 +279,9 @@
   .pv-orden__producto, .pv-telas__fila, .pv-telas__grupo, .pv-adic, .pv-adic--articulo { grid-template-columns: 1fr 1fr; }
   .pv-adic__tipo, .pv-adic__desc { grid-column: 1 / -1; }
   .pv-orden__ref, .pv-telas__producto { grid-column: 1 / -1; padding-top: 0; }
+  .pv-orden__producto > .pv-campo:last-child { grid-column: 1 / -1; }
+  .pv-exh__pieza { grid-template-columns: auto auto minmax(0, 1fr); }
+  .pv-exh__zona { grid-column: 3; }
   .pv-fila--titulos { display: none; }
   .pv-lista .pv-fila, .pv-lista.sin-precio .pv-fila { grid-template-columns: 2rem 1fr auto; gap: 0.35rem 0.6rem; }
   .pv-fila__producto { grid-column: 2 / 3; }

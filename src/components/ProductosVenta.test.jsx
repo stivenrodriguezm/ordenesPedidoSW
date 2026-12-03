@@ -178,7 +178,7 @@ describe('Productos de la venta (en la misma vista)', () => {
         fireEvent.click(screen.getByRole('button', { name: '+ Recargo' }));
         fireEvent.change(screen.getByLabelText('Valor del recargo 1'), { target: { value: '5000' } });
         fireEvent.click(screen.getByRole('button', { name: 'Guardar productos' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent(/No se guardó: faltan datos en Producto 1 \(Producto especial\): recargo/);
+        expect(await screen.findByRole('alert')).toHaveTextContent(/No se guardó: faltan datos del precio en Producto 1 \(Producto especial\): recargo/);
         expect(screen.getByText('Completa el recargo (qué es y su valor) o quítalo.')).toBeInTheDocument();
         expect(guardados()).toHaveLength(0);
     });
@@ -312,24 +312,54 @@ describe('Productos de la venta (en la misma vista)', () => {
         expect(within(tarjeta).queryByRole('button', { name: 'Agregar una unidad de Transporte' })).not.toBeInTheDocument();
     });
 
-    it('no guarda un producto incompleto: dice qué falta y marca cada campo', async () => {
+    it('solo frena lo que define el precio; un dato para pedir que falta se guarda y se avisa (2026-12-03)', async () => {
         await editar();
         // El texto para el cliente y la remisión es opcional: vacío no bloquea.
         fireEvent.change(screen.getByDisplayValue('Texto del cliente'), { target: { value: '' } });
         expect(screen.getByPlaceholderText('Si lo dejas vacío, la remisión dirá «Producto especial»')).toBeInTheDocument();
         fireEvent.change(screen.getByLabelText('Color de tela del producto 1'), { target: { value: '' } });
+        // Sin el motivo del precio especial no guarda: es parte del precio. Se marca en rojo.
+        fireEvent.change(screen.getByLabelText('Motivo del precio especial'), { target: { value: '' } });
         fireEvent.click(screen.getByRole('button', { name: 'Guardar productos' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('faltan datos en Producto 1 (Producto especial): color de la tela.');
+        expect(await screen.findByRole('alert')).toHaveTextContent('No se guardó: faltan datos del precio en Producto 1 (Producto especial): motivo del precio.');
         expect(guardados()).toHaveLength(0);
-        expect(screen.getByLabelText('Color de tela del producto 1')).toHaveAttribute('aria-invalid', 'true');
-        expect(screen.getByText('Escribe el color de la tela.')).toBeInTheDocument();
-        expect(screen.getByText('Falta 1 dato')).toBeInTheDocument();
-        // Al completarlo, la marca desaparece y ya guarda.
-        fireEvent.change(screen.getByLabelText('Color de tela del producto 1'), { target: { value: 'Arena' } });
-        expect(screen.queryByText('Escribe el color de la tela.')).not.toBeInTheDocument();
+        expect(screen.getByText('Explica el precio especial.')).toHaveClass('pv-falta-msg');
+        // El color de la tela es para pedirla: se marca en ámbar, no en rojo.
+        expect(screen.getByText('Escribe el color de la tela.')).toHaveClass('pv-pendiente-msg');
+        expect(screen.getByText('Faltan 2 datos')).toBeInTheDocument();
+        // Con el precio completo guarda aunque falte el color, y dice qué queda pendiente.
+        fireEvent.change(screen.getByLabelText('Motivo del precio especial'), { target: { value: 'Autorización' } });
+        expect(screen.getByText('Falta 1 dato para pedir')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar productos' }));
+        expect(await screen.findByText(/Quedan datos por completar \(Producto 1 \(Producto especial\): color de la tela\): ya puedes pedir lo que esté listo/)).toBeInTheDocument();
+        expect(guardados()[0][1].lineas[0]).toMatchObject({ texto_cliente: '', tela_color: '', tela_costo: '20000.00', tela_grupo: 7 });
+    });
+
+    it('un producto guardado que no se tocó nunca impide guardar (2026-12-03)', async () => {
+        // Antes, el cálculo del precio en vivo de un producto con varias unidades pedidas fallaba
+        // («Ya se pidieron 2 unidades…») y lo dejaba en rojo aunque nadie lo hubiera cambiado.
+        API.get.mockImplementation(async (url) => {
+            if (url === '/proveedores-telas/') return { data: { results: [{ id: 3, nombre_empresa: 'Ariatex' }] } };
+            if (url === '/productos-venta/catalogo/') return { data: { grupos: GRUPOS, results: [] } };
+            return { data: { ...structuredClone(base), lineas: [{ ...linea, tela_color: '', pedidos: [{ id: 40, detalle: 1, cantidad: 1, recibidas: 0 }], por_pedir: 0, pedidas: 1 }] } };
+        });
+        API.post.mockImplementation(async (url) => {
+            if (url.endsWith('/calcular/')) throw Object.assign(new Error('400'), { response: { status: 400, data: { detail: 'Ya se pidieron 2 unidades.' } } });
+            return { data: { ...structuredClone(base), avisos: [] } };
+        });
+        await editar();
         fireEvent.click(screen.getByRole('button', { name: 'Guardar productos' }));
         await screen.findByText(/Productos guardados/);
-        expect(guardados()[0][1].lineas[0]).toMatchObject({ texto_cliente: '', tela_costo: '20000.00', tela_grupo: 7 });
+        expect(guardados()).toHaveLength(1);
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('si cambió algo ya pedido, guarda y muestra el aviso para el proveedor (2026-12-03)', async () => {
+        API.post.mockImplementation(async () => ({ data: { ...structuredClone(base), avisos: ['Producto especial: ya se pidió en la OP 40 y le cambiaste el grupo de tela. Avísale al proveedor.'] } }));
+        await editar();
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar productos' }));
+        expect(await screen.findByText('Se guardó, pero esto ya estaba pedido: avísale al proveedor.')).toBeInTheDocument();
+        expect(screen.getByText(/ya se pidió en la OP 40 y le cambiaste el grupo de tela/)).toBeInTheDocument();
     });
 
     it('la tela comprada aparte no pide costo, aunque su grupo no lo tenga (2026-11-04)', async () => {
@@ -450,6 +480,77 @@ describe('Productos de la venta (en la misma vista)', () => {
         expect(API.post.mock.calls[0][1]).toMatchObject({ revision: 4, lineas: [{ linea: 5, cantidad: 1, texto_proveedor: 'Texto propio de esta OP' }],
             ordenes: [{ proveedor: 9, fecha_esperada: '2099-01-15', observacion: 'Entregar en la mañana', tela: 'Por pedir' }] });
         expect(await screen.findByText(/OP 77\. Se descargaron la imagen/)).toBeInTheDocument();
+    });
+
+    it('al pedir al proveedor muestra la subcategoría de cada producto (2026-11-19)', async () => {
+        API.get.mockResolvedValue({ data: { ...base, lineas: [{ ...linea, producto_nombre: 'Valencia', referencia_nombre: 'Valencia', subcategoria_nombre: 'Silla de comedor' }] } });
+        montar();
+        fireEvent.click(await screen.findByRole('button', { name: /Preparar pedido/ }));
+        const orden = screen.getByRole('region', { name: 'Orden para Fábrica' });
+        expect(within(orden).getByText('Silla de comedor')).toBeInTheDocument();
+    });
+
+    it('la subcategoría tiene su propia columna en la orden, y se avisa si el producto no tiene (2026-12-03)', async () => {
+        API.get.mockResolvedValue({ data: { ...base, lineas: [{ ...linea, producto_nombre: 'Konfort', referencia_nombre: 'Konfort', subcategoria_nombre: 'Poltrona' },
+            { ...linea, id: 6, producto_nombre: 'Mesa especial', referencia_nombre: 'Mesa especial', subcategoria_nombre: '' }] } });
+        montar();
+        fireEvent.click(await screen.findByRole('button', { name: /Preparar pedidos/ }));
+        const orden = screen.getByRole('region', { name: 'Orden para Fábrica' });
+        expect(within(orden).getAllByText('Subcategoría')).toHaveLength(2);
+        expect(within(orden).getByText('Poltrona')).toBeInTheDocument();
+        expect(within(orden).getByText('Sin subcategoría')).toBeInTheDocument();
+        expect(within(orden).getAllByText('Konfort')).toHaveLength(1); // la referencia no se repite como nombre
+    });
+
+    describe('exhibición vendida (2026-12-03)', () => {
+        const pieza = { id: 'SA1001', referencia_nombre: 'Sofá fábrica', subcategoria_nombre: 'Sofá 3 puestos', variacion: '', tela: 'Rossi Esmeralda',
+            zona_nombre: 'Lottus 1', disponibilidad: 'exhibicion' };
+        const vendida = { ...linea, exhibicion: [pieza], por_pedir: 0, reposicion: 'pedir', reposicion_texto: 'Lino gris', reposicion_op: null, reposicion_por_pedir: 1 };
+
+        it('se marca la pieza de la sala, si se repone y con qué tela, y se guarda', async () => {
+            const getBase = API.get.getMockImplementation();
+            API.get.mockImplementation(async (url, cfg) => (url === '/ventas/12/productos/exhibicion/' ? { data: { results: [pieza] } } : getBase(url, cfg)));
+            await editar();
+            fireEvent.click(screen.getByRole('radio', { name: 'Se vende la de exhibición' }));
+            const casilla = await screen.findByRole('checkbox', { name: 'Pieza SA1001 Sofá fábrica' });
+            expect(API.get).toHaveBeenCalledWith('/ventas/12/productos/exhibicion/', expect.objectContaining({ params: { referencia: 8 } }));
+            fireEvent.click(casilla);
+            fireEvent.click(screen.getByRole('radio', { name: 'Sí, pedir otra' }));
+            fireEvent.change(screen.getByLabelText('Tela y color de la reposición del producto 1'), { target: { value: 'Lino gris' } });
+            expect(screen.getByLabelText('Tela y color de la reposición del producto 1')).toHaveAttribute('placeholder', 'Vacío = igual a la vendida (Rossi Esmeralda)');
+            fireEvent.click(screen.getByRole('button', { name: 'Guardar productos' }));
+            await waitFor(() => expect(guardados()).toHaveLength(1));
+            expect(guardados()[0][1].lineas[0]).toMatchObject({ exhibicion: ['SA1001'], reposicion: 'pedir', reposicion_texto: 'Lino gris' });
+        });
+
+        it('volver a «Se pide al proveedor» suelta la pieza', async () => {
+            const getBase = API.get.getMockImplementation();
+            API.get.mockImplementation(async (url, cfg) => (url === '/ventas/12/productos/' ? { data: { ...base, lineas: [vendida] } }
+                : url === '/ventas/12/productos/exhibicion/' ? { data: { results: [] } } : getBase(url, cfg)));
+            montar();
+            fireEvent.click(await screen.findByRole('button', { name: 'Editar productos' }));
+            fireEvent.click(await screen.findByRole('button', { name: 'Ver detalles del producto 1' }));
+            fireEvent.click(screen.getByRole('radio', { name: 'Se pide al proveedor' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Guardar productos' }));
+            await waitFor(() => expect(guardados()).toHaveLength(1));
+            expect(guardados()[0][1].lineas[0]).toMatchObject({ exhibicion: [], reposicion: '', reposicion_texto: '' });
+        });
+
+        it('la tarjeta dice que sale de exhibición y la reposición se pide en una orden de exhibición', async () => {
+            API.get.mockResolvedValue({ data: { ...base, lineas: [vendida] } });
+            API.post.mockResolvedValue({ data: { ordenes: [80], detalle: [{ id: 80, proveedor: 9, exhibicion: true }], revision: 5 } });
+            montar();
+            expect(await screen.findByText('De exhibición')).toBeInTheDocument();
+            expect(screen.getByText('Reposición por pedir')).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'Preparar pedido (1 u.)' }));
+            const orden = screen.getByRole('region', { name: 'Reposición de exhibición para Fábrica' });
+            expect(within(orden).getByText('Reposición de exhibición · sin venta')).toBeInTheDocument();
+            expect(within(orden).getByLabelText('Descripción Producto especial')).toHaveValue('Reposición de exhibición: Lino gris');
+            fireEvent.click(screen.getByRole('button', { name: 'Crear orden' }));
+            await waitFor(() => expect(descargas).toHaveBeenCalledWith('pedido_80.png'));
+            expect(API.post.mock.calls[0][1]).toMatchObject({ lineas: [], reposiciones: [{ linea: 5, texto_proveedor: 'Reposición de exhibición: Lino gris' }],
+                ordenes: [{ proveedor: 9, exhibicion: true, tela: 'Sin tela' }] });
+        });
     });
 
     it('con pedidos ofrece preparar la remisión pero no recibir la OP', async () => {
@@ -633,11 +734,32 @@ describe('Productos de la venta (en la misma vista)', () => {
     it('las tarjetas muestran los «Cojines incluidos» y el decorativo cubierto', async () => {
         API.get.mockImplementation(async (url) => (url === '/ventas/12/productos/'
             ? { data: { ...structuredClone(base), lineas: [{ ...linea, da_decorativos: true },
-                { ...linea, id: 6, producto_nombre: 'Decorativos', variante_nombre: 'Cojín 45', cantidad: 2, decorativos_incluidos: { unidades: 2, valor: '120000.00' } }] } }
+                { ...linea, id: 6, producto_nombre: 'Decorativos', variante_nombre: 'Cojín 45', cantidad: 2, es_decorativo: true, decorativos_incluidos: { unidades: 2, valor: '120000.00' } }] } }
             : { data: { results: [] } }));
         montar();
-        expect(await screen.findByText(/Incluye 2 decorativos por unidad/)).toBeInTheDocument();
+        expect(await screen.findByText(/Incluye 2 cojines por unidad/)).toBeInTheDocument();
         expect(screen.getByText(/Incluidos 2 por «Cojines incluidos»: −\$120\.000/)).toBeInTheDocument();
+        // Los 2 cojines ya están en la venta: no se ofrece agregarlos.
+        expect(screen.queryByRole('button', { name: /Agregar cojines incluidos/ })).not.toBeInTheDocument();
+    });
+
+    it('«Agregar cojines incluidos» busca solo cojines y los agrega con la cantidad que falta (2026-12-03)', async () => {
+        const cojin = { id: 950, nombre: 'Cojines Lottus · Cojín 45', referencia: 95, referencia_nombre: 'Cojines Lottus', subcategoria_nombre: 'Cojín 45',
+                        proveedor_nombre: 'Taller', es_decorativo: true, seleccionable: true, activo: true, tela: true, opcionales: [], grupos: [7] };
+        API.get.mockImplementation(async (url, cfg) => {
+            if (url === '/proveedores-telas/') return { data: { results: [] } };
+            if (url === '/productos-venta/catalogo/' && cfg?.params?.decorativos) return { data: { results: [cojin], count: 1, grupos: GRUPOS } };
+            if (url === '/productos-venta/catalogo/') return { data: { grupos: GRUPOS, results: [] } };
+            return { data: { ...structuredClone(base), lineas: [{ ...linea, cantidad: 2, da_decorativos: true }] } };
+        });
+        montar();
+        // Un sofá × 2 trae 4 cojines y ninguno está en la venta.
+        fireEvent.click(await screen.findByRole('button', { name: 'Agregar cojines incluidos (4)' }));
+        expect(await screen.findByText(/Cojines incluidos: faltan 4/)).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: /Cojines Lottus · Cojín 45/ }));
+        expect(API.get.mock.calls.some(([url, cfg]) => url === '/productos-venta/catalogo/' && cfg?.params?.decorativos === 1)).toBe(true);
+        expect(await screen.findByRole('article', { name: 'Producto 2' })).toBeInTheDocument();
+        expect(screen.getByLabelText('Cantidad del producto 2')).toHaveValue(4);
     });
 
     it('un conjunto guardado se ve cerrado como un producto y se abre para ver sus piezas', async () => {

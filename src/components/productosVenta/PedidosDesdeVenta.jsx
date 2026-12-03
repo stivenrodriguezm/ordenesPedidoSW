@@ -27,34 +27,48 @@ const estadoTela = (lineas) => {
     return aparte.every(l => l.tela_pedidos?.length) ? 'Pedida' : 'Por pedir';
 };
 
-export function PedirProveedor({ datos, pendientes, ocupado, ejecutar, postSeguro, cancelar, alCrear }) {
+// Reposición de la exhibición vendida (2026-12-03): lo que se le pide al proveedor para la sala.
+const textoReposicion = (l) => {
+    if (l.reposicion_texto) return `Reposición de exhibición: ${l.reposicion_texto}`;
+    const tela = l.exhibicion?.find(u => u.tela)?.tela;
+    return `Reposición de exhibición, igual a la vendida${tela ? ` (${tela})` : ''}.`;
+};
+
+export function PedirProveedor({ datos, pendientes, reposiciones = [], ocupado, ejecutar, postSeguro, cancelar, alCrear }) {
     const hoy = getTodayStr();
     const [grupos, setGrupos] = useState(() => {
         const g = {};
-        pendientes.filter(l => l.proveedor).forEach(l => {
-            g[l.proveedor] = g[l.proveedor] || { proveedor: l.proveedor, nombre: l.proveedor_nombre, observacion: '',
-                fecha: datos.fecha_entrega && datos.fecha_entrega >= hoy ? datos.fecha_entrega : '', productos: [] };
-            g[l.proveedor].productos.push({ ...l, pedir: l.por_pedir, texto: l.sin_texto_proveedor ? '' : (l.texto_proveedor || '') });
-        });
-        return Object.values(g).map(x => ({ ...x, tela: estadoTela(x.productos) }));
+        const fecha = datos.fecha_entrega && datos.fecha_entrega >= hoy ? datos.fecha_entrega : '';
+        const agregar = (l, exhibicion, producto) => {
+            const clave = `${exhibicion ? 'exh' : 'venta'}-${l.proveedor}`;
+            g[clave] = g[clave] || { clave, proveedor: l.proveedor, nombre: l.proveedor_nombre, exhibicion, observacion: '', fecha, productos: [] };
+            g[clave].productos.push({ ...l, ...producto });
+        };
+        pendientes.filter(l => l.proveedor).forEach(l => agregar(l, false, { pedir: l.por_pedir, maximo: l.por_pedir, texto: l.sin_texto_proveedor ? '' : (l.texto_proveedor || '') }));
+        // Una orden de exhibición aparte (sin venta): lo que llegue entra al inventario como exhibición.
+        reposiciones.filter(l => l.proveedor).forEach(l => agregar(l, true, { pedir: l.reposicion_por_pedir, maximo: l.reposicion_por_pedir, texto: textoReposicion(l) }));
+        return Object.values(g).map(x => ({ ...x, tela: x.exhibicion ? 'Sin tela' : estadoTela(x.productos) }));
     });
-    const sinReferencia = pendientes.filter(l => !l.proveedor);
+    const sinReferencia = [...pendientes, ...reposiciones].filter(l => !l.proveedor);
     const cambiarGrupo = (i, patch) => setGrupos(gs => gs.map((g, j) => (i === j ? { ...g, ...patch } : g)));
     const cambiarProducto = (i, k, patch) => setGrupos(gs => gs.map((g, j) => (i === j ? { ...g, productos: g.productos.map((p, m) => (m === k ? { ...p, ...patch } : p)) } : g)));
     const activos = grupos.filter(g => g.productos.some(p => Number(p.pedir) > 0));
     const falta = activos.find(g => !g.fecha || g.fecha < hoy);
 
     const crear = () => ejecutar('pedir', async () => {
+        const elegidos = (g) => g.productos.filter(p => Number(p.pedir) > 0);
         const r = await postSeguro(`/ventas/${datos.venta}/productos/pedidos/`, {
             revision: datos.revision, fecha_esperada: activos[0].fecha,
-            lineas: activos.flatMap(g => g.productos.filter(p => Number(p.pedir) > 0).map(p => ({ linea: p.id, cantidad: Number(p.pedir), texto_proveedor: p.texto }))),
-            ordenes: activos.map(g => ({ proveedor: g.proveedor, fecha_esperada: g.fecha, observacion: g.observacion, tela: g.tela })),
+            lineas: activos.filter(g => !g.exhibicion).flatMap(g => elegidos(g).map(p => ({ linea: p.id, cantidad: Number(p.pedir), texto_proveedor: p.texto }))),
+            reposiciones: activos.filter(g => g.exhibicion).flatMap(g => elegidos(g).map(p => ({ linea: p.id, texto_proveedor: p.texto }))),
+            ordenes: activos.map(g => ({ proveedor: g.proveedor, exhibicion: g.exhibicion, fecha_esperada: g.fecha, observacion: g.observacion, tela: g.tela })),
         });
         const imagenes = r.data.detalle.map(o => {
-            const g = activos.find(x => x.proveedor === o.proveedor);
+            const g = activos.find(x => x.proveedor === o.proveedor && x.exhibicion === Boolean(o.exhibicion));
+            const ordenCompra = g.exhibicion ? `Exhibición (repone la venta ${datos.venta})` : datos.es_feria_hogar ? `${datos.venta} (Feria del hogar)` : datos.venta;
             return { tipo: 'op', archivo: `pedido_${o.id}.png`, numero: o.id, proveedor: g.nombre, vendedor: datos.vendedor_nombre,
-                ordenCompra: datos.es_feria_hogar ? `${datos.venta} (Feria del hogar)` : datos.venta, fechaPedido: fechaImagen(hoy), fechaEntrega: fechaImagen(g.fecha),
-                productos: g.productos.filter(p => Number(p.pedir) > 0).map(p => ({ cantidad: p.pedir, referencia: p.referencia_nombre, subcategoria: p.variante_nombre || '', descripcion: p.texto || '-' })),
+                ordenCompra, fechaPedido: fechaImagen(hoy), fechaEntrega: fechaImagen(g.fecha),
+                productos: elegidos(g).map(p => ({ cantidad: p.pedir, referencia: p.referencia_nombre, subcategoria: p.subcategoria_nombre || '', descripcion: p.texto || '-' })),
                 nota: g.observacion };
         });
         await alCrear(`Pedido${r.data.ordenes.length > 1 ? 's' : ''} creado${r.data.ordenes.length > 1 ? 's' : ''}: OP ${r.data.ordenes.join(', ')}.`, imagenes);
@@ -68,9 +82,9 @@ export function PedirProveedor({ datos, pendientes, ocupado, ejecutar, postSegur
                 <p className="pv-aviso">Sin referencia de compra (edita el producto para pedirlo): {sinReferencia.map(l => l.producto_nombre).join(', ')}.</p>
             )}
             {grupos.map((g, i) => (
-                <section className="pv-orden" key={g.proveedor} aria-label={`Orden para ${g.nombre}`}>
+                <section className={`pv-orden${g.exhibicion ? ' pv-orden--exhibicion' : ''}`} key={g.clave} aria-label={`${g.exhibicion ? 'Reposición de exhibición' : 'Orden'} para ${g.nombre}`}>
                     <header className="pv-orden__cabeza">
-                        <strong>{g.nombre}</strong>
+                        <strong>{g.nombre}{g.exhibicion && <span className="pv-orden__tipo">Reposición de exhibición · sin venta</span>}</strong>
                         <label className="pv-campo pv-campo--fecha"><span>Fecha esperada</span>
                             <input type="date" min={hoy} value={g.fecha} aria-label={`Fecha esperada ${g.nombre}`} onChange={e => cambiarGrupo(i, { fecha: e.target.value })} /></label>
                         <label className="pv-campo pv-campo--tela"><span>Tela</span>
@@ -80,10 +94,25 @@ export function PedirProveedor({ datos, pendientes, ocupado, ejecutar, postSegur
                     </header>
                     {g.productos.map((p, k) => (
                         <div className="pv-orden__producto" key={p.id}>
-                            <label className="pv-campo pv-campo--cant"><span>Cant.</span>
-                                <input type="number" min="0" max={p.por_pedir} value={p.pedir} aria-label={`Cantidad ${p.producto_nombre}`}
-                                    onChange={e => cambiarProducto(i, k, { pedir: e.target.value })} /></label>
-                            <div className="pv-orden__ref"><span>{p.referencia_nombre}</span><small>{p.producto_nombre}</small></div>
+                            {g.exhibicion ? (
+                                // La reposición repone las piezas vendidas: se pide o se deja para después.
+                                <label className="pv-campo pv-campo--cant"><span>Pedir</span>
+                                    <span className="pv-orden__si"><input type="checkbox" checked={Number(p.pedir) > 0} aria-label={`Pedir la reposición de ${p.producto_nombre}`}
+                                        onChange={e => cambiarProducto(i, k, { pedir: e.target.checked ? p.maximo : 0 })} /> {p.maximo} u.</span></label>
+                            ) : (
+                                <label className="pv-campo pv-campo--cant"><span>Cant.</span>
+                                    <input type="number" min="0" max={p.maximo} value={p.pedir} aria-label={`Cantidad ${p.producto_nombre}`}
+                                        onChange={e => cambiarProducto(i, k, { pedir: e.target.value })} /></label>
+                            )}
+                            <div className="pv-campo pv-orden__ref"><span>Referencia</span>
+                                <strong>{p.referencia_nombre}</strong>
+                                {p.producto_nombre && p.producto_nombre !== p.referencia_nombre && <small>{p.producto_nombre}</small>}
+                            </div>
+                            {/* (2026-12-03) La subcategoría que recibe la OP, a la vista junto a la referencia. */}
+                            <div className="pv-campo pv-orden__subcategoria"><span>Subcategoría</span>
+                                {p.subcategoria_nombre ? <strong className="pv-orden__sub">{p.subcategoria_nombre}</strong>
+                                    : <em className="pv-muted" title="El producto especial no tiene subcategoría en la lista de precios">Sin subcategoría</em>}
+                            </div>
                             <label className="pv-campo"><span>Descripción para el proveedor</span>
                                 <textarea rows={2} value={p.texto} placeholder={p.sin_texto_proveedor ? 'No aplica' : ''} aria-label={`Descripción ${p.producto_nombre}`}
                                     onChange={e => cambiarProducto(i, k, { texto: e.target.value })} /></label>

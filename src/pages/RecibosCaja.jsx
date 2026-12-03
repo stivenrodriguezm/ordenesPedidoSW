@@ -29,7 +29,8 @@ import {
   FaLock,
   FaBan,
   FaExclamationTriangle,
-  FaCamera
+  FaCamera,
+  FaUndo
 } from 'react-icons/fa';
 import AppNotification from '../components/AppNotification';
 import Modal from '../components/Modal';
@@ -40,10 +41,28 @@ import { AdjuntarComprobantes, FotosReciboModal } from '../components/recibos/Fo
 import { miniatura } from '../utils/comprobantesRecibo';
 import '../components/recibos/FotosComprobante.css';
 import { usePendientesIds } from '../hooks/useSharedData';
+import logoDavivienda from '../assets/bancos/davivienda.png';
+import logoBancolombia from '../assets/bancos/bancolombia.svg';
 
 // --- Helper Components ---
 
+// (2026-12-03) Los pagos por Davivienda o Bancolombia llevan el logo del banco, que ya trae su nombre.
+const LOGOS_BANCO = { davivienda: logoDavivienda, bancolombia: logoBancolombia };
+const logoBanco = (method) => LOGOS_BANCO[String(method || '').trim().toLowerCase()];
+
+const LogoBanco = ({ method }) => (
+  <span className={`rc-banco rc-banco--${String(method).trim().toLowerCase()}`} title={method}>
+    <img src={logoBanco(method)} alt={method} />
+  </span>
+);
+
+// Medio de pago con su ícono y nombre; los bancos, con su logo. `clase` va en el nombre.
+const MetodoPago = ({ method, clase }) => (logoBanco(method)
+  ? <span className={clase}><LogoBanco method={method} /></span>
+  : <><PaymentIcon method={method} /><span className={clase}>{method}</span></>);
+
 const PaymentIcon = ({ method }) => {
+  if (logoBanco(method)) return <LogoBanco method={method} />;
   const m = method ? method.toLowerCase() : '';
   if (m.includes('efectivo')) return <div className="payment-icon-wrapper cash"><FaMoneyBillWave /></div>;
   if (m.includes('davivienda') || m.includes('bancolombia')) return <div className="payment-icon-wrapper bank"><FaUniversity /></div>;
@@ -310,11 +329,13 @@ const estadoInicialEdicion = (recibo) => {
   };
 };
 
-const EditRCModal = ({ isOpen, onClose, onSave, onAnular, recibo, ventas, isLoading }) => {
+const EditRCModal = ({ isOpen, onClose, onSave, onAnular, onDesconfirmar, recibo, ventas, isLoading }) => {
   const [editRC, setEditRC] = useState({ fecha: '', venta: '', nota: '', pagosPendientes: [] });
   const [ventaSearch, setVentaSearch] = useState('');
   const [showVentaDropdown, setShowVentaDropdown] = useState(false);
   const [confirmingAnular, setConfirmingAnular] = useState(false);
+  // (2026-11-26) Desconfirmar un pago (solo administrador): { pagoId, motivo }.
+  const [desconfirmando, setDesconfirmando] = useState(null);
 
   useEffect(() => {
     if (isOpen && recibo) {
@@ -322,6 +343,7 @@ const EditRCModal = ({ isOpen, onClose, onSave, onAnular, recibo, ventas, isLoad
       setVentaSearch('');
       setShowVentaDropdown(false);
       setConfirmingAnular(false);
+      setDesconfirmando(null);
     }
   }, [isOpen, recibo]);
 
@@ -390,7 +412,9 @@ const EditRCModal = ({ isOpen, onClose, onSave, onAnular, recibo, ventas, isLoad
               </div>
               <h3 className="lottus-modal-title">Editar Recibo de Caja #{recibo.id}</h3>
               <p className="lottus-modal-subtitle">
-                {isAnulado ? 'Este recibo está anulado — solo lectura.' : 'Corrige los datos del recibo. Los pagos ya confirmados no se pueden modificar.'}
+                {isAnulado ? 'Este recibo está anulado — solo lectura.' : onDesconfirmar
+                  ? 'Corrige los datos del recibo. Para cambiar un pago confirmado o la venta, primero desconfírmalo.'
+                  : 'Corrige los datos del recibo. Los pagos ya confirmados no se pueden modificar.'}
               </p>
             </div>
           </div>
@@ -424,7 +448,7 @@ const EditRCModal = ({ isOpen, onClose, onSave, onAnular, recibo, ventas, isLoad
           <div className="lottus-form-group full" style={{ position: 'relative' }}>
             <label>
               Venta Asociada <span className="lottus-req">*</span>
-              {hasConfirmados && <span className="lottus-hint" style={{ marginLeft: '0.4rem' }}><FaLock size={10} /> Bloqueada (ya hay pagos confirmados)</span>}
+              {hasConfirmados && <span className="lottus-hint" style={{ marginLeft: '0.4rem' }}><FaLock size={10} /> Bloqueada (ya hay pagos confirmados){onDesconfirmar ? ': desconfirma el pago para cambiarla' : ''}</span>}
             </label>
 
             <div
@@ -480,13 +504,42 @@ const EditRCModal = ({ isOpen, onClose, onSave, onAnular, recibo, ventas, isLoad
               <label>Pagos ya confirmados <FaLock size={10} /></label>
               <div className="rc-pagos-list">
                 {pagosConfirmados.map(pago => (
-                  <div key={pago.id} className="rc-pago-row" style={{ opacity: 0.65 }}>
-                    <div className="lottus-select" style={{ pointerEvents: 'none' }}>{pago.metodo_pago}</div>
-                    <div className="lottus-input-icon rc-pago-valor-wrap">
-                      <span className="lottus-prefix">$</span>
-                      <input type="text" value={formatCOP(parseInt(pago.valor) || 0).replace('$', '').trim()} disabled className="lottus-input lottus-input-pl" />
+                  <React.Fragment key={pago.id}>
+                    <div className="rc-pago-row">
+                      <div className="lottus-select" style={{ pointerEvents: 'none', opacity: 0.65 }}>{pago.metodo_pago}</div>
+                      <div className="lottus-input-icon rc-pago-valor-wrap" style={{ opacity: 0.65 }}>
+                        <span className="lottus-prefix">$</span>
+                        <input type="text" value={formatCOP(parseInt(pago.valor) || 0).replace('$', '').trim()} disabled className="lottus-input lottus-input-pl" />
+                      </div>
+                      {onDesconfirmar && desconfirmando?.pagoId !== pago.id && (
+                        <button type="button" className="rc-btn-desconfirmar" onClick={() => setDesconfirmando({ pagoId: pago.id, motivo: '' })}
+                          disabled={isLoading} title="Deshacer la confirmación para corregir el recibo">
+                          <FaUndo /> Desconfirmar
+                        </button>
+                      )}
                     </div>
-                  </div>
+                    {onDesconfirmar && desconfirmando?.pagoId === pago.id && (
+                      <div className="rc-anular-confirm rc-desconfirmar">
+                        <p className="rc-anular-confirm-text">
+                          <FaExclamationTriangle />{' '}
+                          Se quitarán {formatCOP(parseInt(pago.valor) || 0)} del abono de la venta #{recibo.venta}
+                          {pago.metodo_pago === 'Efectivo' ? ' y saldrán de caja con un egreso compensatorio' : ''}.
+                          {' '}El pago queda pendiente: corrige el recibo, guarda y vuelve a confirmarlo.
+                        </p>
+                        <input className="lottus-input" aria-label="Motivo para desconfirmar" placeholder="Motivo (p. ej. quedó en la venta equivocada)"
+                          value={desconfirmando.motivo} autoFocus
+                          onChange={(e) => setDesconfirmando({ pagoId: pago.id, motivo: e.target.value })}
+                          onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} />
+                        <div className="rc-anular-confirm-actions">
+                          <button type="button" className="lottus-btn-cancel" onClick={() => setDesconfirmando(null)} disabled={isLoading}>Volver</button>
+                          <button type="button" className="lottus-btn-danger" disabled={isLoading || !desconfirmando.motivo.trim()}
+                            onClick={() => onDesconfirmar(pago, desconfirmando.motivo.trim())}>
+                            {isLoading ? 'Desconfirmando...' : 'Sí, desconfirmar'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </React.Fragment>
                 ))}
               </div>
             </div>
@@ -762,6 +815,25 @@ const RecibosCaja = () => {
     }
   };
 
+  // (2026-11-26) Solo el rol administrador: el pago vuelve a pendiente y la ventana se
+  // queda abierta con el recibo ya desbloqueado para corregirlo.
+  const handleDesconfirmar = async (pago, motivo) => {
+    setIsSubmitting(true);
+    setNotification({ message: '', type: '' });
+    try {
+      const { data } = await API.patch(`/recibos-caja/pagos/${pago.id}/desconfirmar/`, { motivo });
+      setEditTarget(data.recibo);
+      setNotification({ message: 'Pago desconfirmado: corrige el recibo, guarda y vuelve a confirmarlo.', type: 'success' });
+      fetchData(filters, currentPage);
+    } catch (error) {
+      const data = error.response?.data;
+      const errorMsg = data?.detail || data?.error || (typeof data === 'string' ? data : (data ? JSON.stringify(data) : 'Error al desconfirmar el pago.'));
+      setNotification({ message: errorMsg, type: 'error' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleAnularRC = async (reciboId) => {
     setIsSubmitting(true);
     setNotification({ message: '', type: '' });
@@ -941,8 +1013,7 @@ const RecibosCaja = () => {
                         <td className="text-muted">{item.vendedor_nombre || '-'}</td>
                         <td>
                           <div className="method-cell">
-                            <PaymentIcon method={item.metodo_pago} />
-                            <span>{item.metodo_pago}</span>
+                            <MetodoPago method={item.metodo_pago} />
                           </div>
                         </td>
                         <td className="text-right font-mono">{formatCurrency(item.valor)}</td>
@@ -1009,8 +1080,7 @@ const RecibosCaja = () => {
                             <div className="rc-pagos-detail">
                               {pagos.map(pago => (
                                 <div key={pago.id} className="rc-pago-detail-row">
-                                  <PaymentIcon method={pago.metodo_pago} />
-                                  <span className="rc-pago-detail-metodo">{pago.metodo_pago}</span>
+                                  <MetodoPago method={pago.metodo_pago} clase="rc-pago-detail-metodo" />
                                   <span className="rc-pago-detail-valor font-mono">{formatCurrency(pago.valor)}</span>
                                   <Badge tone={pago.estado === 'Confirmado' ? 'success' : pago.estado === 'Anulado' ? 'danger' : 'warning'}>{pago.estado}</Badge>
                                   {pago.estado === 'Pendiente' && hasPermission('APROBAR_RECIBO') && (
@@ -1085,8 +1155,7 @@ const RecibosCaja = () => {
                     <div className="rc-pagos-detail" style={{ marginTop: '0.5rem' }}>
                       {pagos.map(pago => (
                         <div key={pago.id} className="rc-pago-detail-row">
-                          <PaymentIcon method={pago.metodo_pago} />
-                          <span className="rc-pago-detail-metodo">{pago.metodo_pago}</span>
+                          <MetodoPago method={pago.metodo_pago} clase="rc-pago-detail-metodo" />
                           <span className="rc-pago-detail-valor font-mono">{formatCurrency(pago.valor)}</span>
                           <Badge tone={pago.estado === 'Confirmado' ? 'success' : pago.estado === 'Anulado' ? 'danger' : 'warning'}>{pago.estado}</Badge>
                           {pago.estado === 'Pendiente' && hasPermission('APROBAR_RECIBO') && (
@@ -1131,6 +1200,7 @@ const RecibosCaja = () => {
         onClose={() => setEditTarget(null)}
         onSave={handleEditRC}
         onAnular={hasPermission('EDITAR_RECIBO') ? handleAnularRC : null}
+        onDesconfirmar={usuario?.role === 'administrador' ? handleDesconfirmar : null}
         recibo={editTarget}
         ventas={editVentas}
         isLoading={isSubmitting}
@@ -1169,8 +1239,7 @@ const RecibosCaja = () => {
             <div className="rc-confirm-row">
               <span className="rc-confirm-label">Método de Pago</span>
               <span className="rc-confirm-val method">
-                <PaymentIcon method={confirmTarget.pago.metodo_pago} />
-                {confirmTarget.pago.metodo_pago || 'N/A'}
+                {confirmTarget.pago.metodo_pago ? <MetodoPago method={confirmTarget.pago.metodo_pago} /> : 'N/A'}
               </span>
             </div>
             {confirmTarget.recibo.venta && (
