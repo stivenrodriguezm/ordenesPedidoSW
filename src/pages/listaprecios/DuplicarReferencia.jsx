@@ -9,7 +9,7 @@ import { Button, Modal } from '../../components/ui';
 import './DuplicarReferencia.css';
 
 /** Duplicar una referencia (2026-12-03), p. ej. para pasarla a otro proveedor: la copia trae sus
- *  categorías, subcategorías y lista de precios (en borrador, con el costo en blanco); la original
+ *  categorías, subcategorías y lista de precios idéntica (costos y publicación incluidos); la original
  *  y lo ya pedido, facturado o vendido con su proveedor no cambian.
  *  `referencias`: las que se pueden copiar ({ id, nombre, proveedor, proveedor_nombre }). */
 export default function DuplicarReferencia({ referencias, onClose, onDuplicada, notify }) {
@@ -45,7 +45,7 @@ export default function DuplicarReferencia({ referencias, onClose, onDuplicada, 
         .map(k => client.invalidateQueries({ queryKey: [k] })));
       const ref = r.referencia;
       const partes = [`«${ref.nombre}» de ${nuevoProveedor} quedó creada con ${r.subcategorias} ${r.subcategorias === 1 ? 'subcategoría' : 'subcategorías'}`];
-      if (r.fichas) partes.push('y su lista de precios en borrador: pon sus costos y publícala en Administrar lista');
+      if (r.fichas) partes.push(`y la misma lista de precios, con sus costos y publicación. ${origen.nombre} de ${origen.proveedor_nombre} sigue publicada: si ya no se vende, quítale la publicación en Administrar lista`);
       notify?.(`${partes.join(' ')}.${r.avisos?.length ? ` ${r.avisos.join(' ')}` : ''}`, r.avisos?.length ? 'warning' : 'success');
       onDuplicada?.(ref);
     },
@@ -85,7 +85,7 @@ export default function DuplicarReferencia({ referencias, onClose, onDuplicada, 
             : resumen.isError ? <p className="lp-duplicar__muted">Categorías, subcategorías y lista de precios.</p>
               : <ul>
                 <li><FaCheck aria-hidden="true" /><span>Sus categorías y {subcategorias === 1 ? 'su subcategoría' : `sus ${subcategorias} subcategorías`}, en el mismo orden.</span></li>
-                {fichas > 0 && <li><FaCheck aria-hidden="true" /><span>Su lista de precios <b>en borrador</b>: consumos de tela, cargos y opcionales iguales; el costo base queda en blanco para poner el de {nuevoProveedor}.</span></li>}
+                {fichas > 0 && <li><FaCheck aria-hidden="true" /><span>Su lista de precios <b>igual</b>: costos, consumos de tela, cargos, opcionales y lo publicado. Si {nuevoProveedor} cobra distinto, cambias el costo después.</span></li>}
                 {agrupaciones.length > 0 && <li className="lp-duplicar__nota"><FaInfoCircle aria-hidden="true" /><span>{agrupaciones.length === 1 ? `La agrupación «${agrupaciones[0]}» no se copia: es` : `Las agrupaciones ${agrupaciones.map(a => `«${a}»`).join(', ')} no se copian: son`} de toda la referencia. Después cambia sus piezas a las de {nuevoProveedor}.</span></li>}
               </ul>}
         </section>
