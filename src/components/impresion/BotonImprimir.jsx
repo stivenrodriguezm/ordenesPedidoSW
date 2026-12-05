@@ -36,8 +36,11 @@ const estadoOficina = i => {
  *
  * documento: () => HTML completo, el mismo que se imprime en el navegador.
  * paginas: hojas del documento, si se conocen (para recordar la doble cara aquí).
+ * (2026-12-05) Para un documento que arma el servidor (p. ej. el anexo a compra, en PDF):
+ *  enviarOficina: ({ impresora }) => trabajo creado, en lugar de mandar el HTML;
+ *  copiasOficina: copias fijas (no se pregunta cuántas).
  */
-export default function BotonImprimir({ documento, titulo, imprimirLocal, paginas, disabled, children = 'Imprimir', variant = 'primary', ...rest }) {
+export default function BotonImprimir({ documento, titulo, imprimirLocal, paginas, enviarOficina, copiasOficina, disabled, children = 'Imprimir', variant = 'primary', ...rest }) {
   const [abierto, setAbierto] = useState(false);
 
   useEffect(() => { cargarImpresoras(); }, []);
@@ -51,6 +54,8 @@ export default function BotonImprimir({ documento, titulo, imprimirLocal, pagina
           documento={documento}
           imprimirLocal={imprimirLocal}
           paginas={paginas}
+          enviarOficina={enviarOficina}
+          copiasOficina={copiasOficina}
           onClose={() => setAbierto(false)}
         />
       )}
@@ -58,9 +63,9 @@ export default function BotonImprimir({ documento, titulo, imprimirLocal, pagina
   );
 }
 
-function MenuImpresion({ titulo, documento, imprimirLocal, paginas, onClose }) {
+function MenuImpresion({ titulo, documento, imprimirLocal, paginas, enviarOficina, copiasOficina, onClose }) {
   const [impresoras, setImpresoras] = useState(impresorasEnCache); // null = buscando
-  const [copias, setCopias] = useState('1');
+  const [copias, setCopias] = useState(String(copiasOficina || 1));
   const [enviando, setEnviando] = useState(null);
   const [error, setError] = useState('');
   const [trabajo, setTrabajo] = useState(null);
@@ -99,7 +104,8 @@ function MenuImpresion({ titulo, documento, imprimirLocal, paginas, onClose }) {
     setEnviando(impresora.id);
     setError('');
     try {
-      const d = await enviarTrabajo({ impresora: impresora.id, titulo, html: documento(), copias: nCopias });
+      const d = enviarOficina ? await enviarOficina({ impresora: impresora.id })
+        : await enviarTrabajo({ impresora: impresora.id, titulo, html: documento(), copias: nCopias });
       if (vivo.current) setTrabajo({ ...d, desde: Date.now() });
     } catch (e) {
       if (vivo.current) setError(e?.response?.data?.error || 'No se pudo enviar el documento a la oficina. Revisa tu conexión e inténtalo de nuevo.');
@@ -143,7 +149,7 @@ function MenuImpresion({ titulo, documento, imprimirLocal, paginas, onClose }) {
   return (
     <Modal open onClose={onClose} title="¿Dónde imprimir?" size="sm" className="bi-modal"
       footer={<Button variant="secondary" onClick={onClose}>Cancelar</Button>}>
-      <p className="bi-documento">{titulo} · hoja carta{paginas > 1 ? ` · ${paginas} páginas` : ''}</p>
+      <p className="bi-documento">{titulo} · hoja carta{paginas > 1 ? ` · ${paginas} páginas` : ''}{copiasOficina > 1 ? ` · ${copiasOficina} copias` : ''}</p>
       <div className="bi-opciones">
         <button type="button" className="bi-opcion" onClick={imprimirAqui} disabled={!!enviando} {...foco('local')}>
           <FaDesktop className="bi-opcion__icono" aria-hidden />
@@ -184,7 +190,7 @@ function MenuImpresion({ titulo, documento, imprimirLocal, paginas, onClose }) {
         })}
       </div>
 
-      {impresoras?.length > 0 && (
+      {impresoras?.length > 0 && !copiasOficina && (
         <div className="bi-copias">
           <label htmlFor="bi-copias">Copias en la oficina</label>
           <input id="bi-copias" type="text" inputMode="numeric" value={copias} maxLength={2}

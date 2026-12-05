@@ -1,0 +1,6 @@
+/* Anexo a compra en la venta expandida (2026-12-05): el botón y, muy discreta, la marca «Anexo impreso». */
+.anexo-venta { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.anexo-venta__marca { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--gray-500); white-space: nowrap; }
+.anexo-venta__marca svg { font-size: 9px; color: var(--success, #16a34a); }
+.anexo-venta__error { flex-basis: 100%; font-size: 11px; color: var(--danger, #dc2626); }
+.anexo-venta__enlace { font-size: 11px; }

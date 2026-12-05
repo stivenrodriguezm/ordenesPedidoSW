@@ -139,7 +139,6 @@ function FacturasProveedorPage() {
     };
     const [selectedEstados, setSelectedEstados] = useState(() => leerArrParam('estados') ?? ['pendiente', 'por_pagar', 'atrasado', 'pago_en_proceso']);
     const [selectedProveedores, setSelectedProveedores] = useState(() => leerArrParam('proveedores') ?? []);
-    const [hasInitializedProveedores, setHasInitializedProveedores] = useState(() => paramsIniciales.get('proveedores') !== null);
     const [filterFechaDesde, setFilterFechaDesde] = useState(() => paramsIniciales.get('desde') || '');
     const [filterFechaHasta, setFilterFechaHasta] = useState(() => paramsIniciales.get('hasta') || '');
     const [filterSearch, setFilterSearch] = useState(() => paramsIniciales.get('q') || '');
@@ -656,19 +655,21 @@ function FacturasProveedorPage() {
         return [...new Set(facturas.map(f => f.proveedorNombre))].filter(Boolean);
     }, [facturas]);
 
-    // Selecciona todos los proveedores disponibles la primera vez que se cargan, y luego
-    // solo depura de la selección los que ya no existen en la lista actual (por ejemplo,
-    // si cambia el rango de fechas) — sin esto, la selección "vieja" arrastra nombres que
-    // ya no aparecen como checkbox y el botón Todos/Ninguno queda desincronizado.
+    // Depura de la selección los proveedores que ya no están en la lista — sin esto, la
+    // selección "vieja" arrastra nombres que ya no aparecen como checkbox y el botón
+    // Todos/Ninguno queda desincronizado.
     useEffect(() => {
         if (allProveedorOptions.length === 0) return;
-        if (!hasInitializedProveedores) {
-            setSelectedProveedores(allProveedorOptions);
-            setHasInitializedProveedores(true);
-        } else {
-            setSelectedProveedores(prev => prev.filter(p => allProveedorOptions.includes(p)));
-        }
-    }, [allProveedorOptions, hasInitializedProveedores]);
+        setSelectedProveedores(prev => {
+            const vigentes = prev.filter(p => allProveedorOptions.includes(p));
+            return vigentes.length === prev.length ? prev : vigentes;
+        });
+    }, [allProveedorOptions]);
+
+    // (2026-12-05) Un filtro solo filtra con parte de sus opciones marcadas: sin ninguna o con
+    // todas, se ven todas. Así «Ninguno» solo desmarca para elegir uno.
+    const filtraEstado = selectedEstados.length > 0 && selectedEstados.length < ESTADOS_FACTURA.length;
+    const filtraProveedor = selectedProveedores.length > 0 && selectedProveedores.length < allProveedorOptions.length;
 
     const toggleEstado = (estadoVal) => {
         setSelectedEstados(prev => {
@@ -740,7 +741,7 @@ function FacturasProveedorPage() {
                 return false;
             }
 
-            if (hasInitializedProveedores && !selectedProveedores.includes(f.proveedorNombre)) {
+            if (filtraProveedor && !selectedProveedores.includes(f.proveedorNombre)) {
                 return false;
             }
 
@@ -789,11 +790,11 @@ function FacturasProveedorPage() {
         }
 
         return result;
-    }, [facturas, filterSearch, selectedEstados, selectedProveedores, hasInitializedProveedores, filterFechaDesde, filterFechaHasta, sortConfig]);
+    }, [facturas, filterSearch, selectedEstados, selectedProveedores, filtraProveedor, filterFechaDesde, filterFechaHasta, sortConfig]);
 
     const defaultEstados = ['pendiente', 'por_pagar', 'atrasado', 'pago_en_proceso'];
     const estadosModified = selectedEstados.length !== defaultEstados.length || !selectedEstados.every(e => defaultEstados.includes(e));
-    const proveedoresModified = hasInitializedProveedores && selectedProveedores.length !== allProveedorOptions.length;
+    const proveedoresModified = filtraProveedor;
     const hasFilters = estadosModified || proveedoresModified || filterFechaDesde || filterFechaHasta || filterSearch;
 
     // Sincroniza los filtros con la URL (replace: no ensucia el historial).
@@ -811,7 +812,7 @@ function FacturasProveedorPage() {
     }, [selectedEstados, selectedProveedores, estadosModified, proveedoresModified, filterFechaDesde, filterFechaHasta, filterSearch, setSearchParams]);
     const handleClearFilters = () => {
         setSelectedEstados(['pendiente', 'por_pagar', 'atrasado', 'pago_en_proceso']);
-        setSelectedProveedores(allProveedorOptions);
+        setSelectedProveedores([]);
         setFilterFechaDesde('');
         setFilterFechaHasta('');
         setFilterSearch('');
@@ -854,15 +855,13 @@ function FacturasProveedorPage() {
                     <div className="v-multi-select-container" ref={estadosRef}>
                         <button
                             type="button"
-                            className={`v-multi-select-btn ${selectedEstados.length > 0 ? 'active-filter' : ''} ${isEstadosOpen ? 'open' : ''}`}
+                            className={`v-multi-select-btn ${filtraEstado ? 'active-filter' : ''} ${isEstadosOpen ? 'open' : ''}`}
                             onClick={() => setIsEstadosOpen(prev => !prev)}
                         >
                             <span>
-                                {selectedEstados.length === 0
-                                    ? 'Estado: Ninguno'
-                                    : selectedEstados.length === ESTADOS_FACTURA.length
-                                        ? 'Estado: Todos'
-                                        : `Estado: ${selectedEstados.map(e => ESTADOS_FACTURA.find(opt => opt.value === e)?.label || e).join(', ')}`}
+                                {!filtraEstado
+                                    ? 'Estado: Todos'
+                                    : `Estado: ${selectedEstados.map(e => ESTADOS_FACTURA.find(opt => opt.value === e)?.label || e).join(', ')}`}
                             </span>
                             <FaChevronDown style={{ fontSize: '0.65rem', opacity: 0.7 }} />
                         </button>
@@ -897,15 +896,13 @@ function FacturasProveedorPage() {
                     <div className="v-multi-select-container" ref={proveedoresRef}>
                         <button
                             type="button"
-                            className={`v-multi-select-btn ${selectedProveedores.length > 0 && selectedProveedores.length !== allProveedorOptions.length ? 'active-filter' : ''} ${isProveedoresOpen ? 'open' : ''}`}
+                            className={`v-multi-select-btn ${filtraProveedor ? 'active-filter' : ''} ${isProveedoresOpen ? 'open' : ''}`}
                             onClick={() => setIsProveedoresOpen(prev => !prev)}
                         >
                             <span>
-                                {selectedProveedores.length === 0
-                                    ? 'Proveedor: Ninguno'
-                                    : selectedProveedores.length === allProveedorOptions.length
-                                        ? 'Proveedor: Todos'
-                                        : `Proveedor: ${selectedProveedores.length} seleccionados`}
+                                {!filtraProveedor
+                                    ? 'Proveedor: Todos'
+                                    : `Proveedor: ${selectedProveedores.length} seleccionados`}
                             </span>
                             <FaChevronDown style={{ fontSize: '0.65rem', opacity: 0.7 }} />
                         </button>

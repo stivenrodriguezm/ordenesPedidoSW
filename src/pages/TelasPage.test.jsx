@@ -90,3 +90,30 @@ describe('Volver a descargar la imagen del pedido de tela', () => {
     expect(screen.queryByRole('button', { name: /descargar/i })).not.toBeInTheDocument();
   });
 });
+
+describe('Filtros de Telas (2026-12-05)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    permisos.actuales = new Set(['VER_PEDIDOS_TELAS']);
+    API.get.mockImplementation(async url => ({ data: url.startsWith('proveedores-telas') ? [{ id: 5, nombre_empresa: 'Ariatex ficticia' }, { id: 6, nombre_empresa: 'Telas Dos ficticia' }]
+      : url.startsWith('pedidos-telas') ? { results: [{ ...pedido }] } : [] }));
+  });
+  const ultimaConsulta = () => API.get.mock.calls.map(([url]) => url).filter(u => u.startsWith('pedidos-telas')).at(-1);
+
+  it('sin nada marcado no filtra: «Ninguno» deja ver todo para elegir uno', async () => {
+    render(<TelasPage />);
+    await waitFor(() => expect(ultimaConsulta()).toContain('estado=Pendiente%2CEn%20Lottus'));
+    expect(ultimaConsulta()).not.toContain('proveedor=');
+
+    fireEvent.click(screen.getByRole('button', { name: /Estados \(2\)/ }));
+    fireEvent.click(screen.getByLabelText('Pendiente'));
+    fireEvent.click(screen.getByLabelText('En Lottus'));
+    await waitFor(() => expect(ultimaConsulta()).not.toContain('estado='));
+    expect(screen.getByRole('button', { name: /Estado: Todos/ })).toBeInTheDocument();
+    expect(ultimaConsulta()).not.toContain('ninguno');
+
+    fireEvent.click(screen.getByRole('button', { name: /Proveedor: Todos/ }));
+    fireEvent.click(await screen.findByLabelText('Telas Dos ficticia'));
+    await waitFor(() => expect(ultimaConsulta()).toContain('proveedor=6&'));
+  });
+});

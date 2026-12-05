@@ -40,7 +40,6 @@ const TelasPage = () => {
         { value: 'Anulado', label: 'Anulado' }
     ];
 
-    const [hasInitializedProveedores, setHasInitializedProveedores] = useState(false);
     const [expandedPedidoId, setExpandedPedidoId] = useState(null);
     const [showPedidoModal, setShowPedidoModal] = useState(false);
     const [showProveedorModal, setShowProveedorModal] = useState(false);
@@ -76,6 +75,10 @@ const TelasPage = () => {
         contacto: ''
     });
 
+    // Un filtro solo filtra con parte de sus opciones marcadas: sin ninguna o con todas, se ven todos.
+    const filtraProveedor = selectedProveedores.length > 0 && selectedProveedores.length < proveedoresTelas.length;
+    const filtraEstado = selectedEstados.length > 0 && selectedEstados.length < estadosTelas.length;
+
     const fetchData = async () => {
         setLoading(true);
         try {
@@ -88,17 +91,9 @@ const TelasPage = () => {
             if (debouncedSearchTerm) {
                 query += `search=${encodeURIComponent(debouncedSearchTerm)}&page_size=100&`;
             } else {
-                if (selectedProveedores.length > 0) {
-                    query += `proveedor=${encodeURIComponent(selectedProveedores.join(','))}&`;
-                } else if (hasInitializedProveedores) {
-                    query += `proveedor=ninguno_imposible&`;
-                }
-
-                if (selectedEstados.length > 0) {
-                    query += `estado=${encodeURIComponent(selectedEstados.join(','))}&`;
-                } else {
-                    query += `estado=ninguno_imposible&`;
-                }
+                // (2026-12-05) Sin nada marcado (o todo marcado) no se filtra: se ven todos.
+                if (filtraProveedor) query += `proveedor=${encodeURIComponent(selectedProveedores.join(','))}&`;
+                if (filtraEstado) query += `estado=${encodeURIComponent(selectedEstados.join(','))}&`;
             }
 
             const response = await API.get(`pedidos-telas/${query}`);
@@ -111,11 +106,8 @@ const TelasPage = () => {
     };
 
     useEffect(() => {
-        // Only fetch data once providers have been initialized (or if filters change after that)
-        if (hasInitializedProveedores || debouncedSearchTerm) {
-            fetchData();
-        }
-    }, [selectedProveedores, selectedEstados, hasInitializedProveedores, debouncedSearchTerm]);
+        fetchData();
+    }, [selectedProveedores, selectedEstados, debouncedSearchTerm]);
 
     const fetchInit = useCallback(async () => {
         await Promise.allSettled([fetchProveedoresTelas(), fetchDirecciones()]);
@@ -127,13 +119,6 @@ const TelasPage = () => {
         hayCambios: Boolean(newProveedor.nombre_empresa || newProveedor.nombre_encargado || newProveedor.contacto),
     });
     const direccionDialogoRef = useDialogo(showDireccionModal, () => setShowDireccionModal(false));
-
-    useEffect(() => {
-        if (proveedoresTelas.length > 0 && !hasInitializedProveedores) {
-            setSelectedProveedores(proveedoresTelas.map(p => p.id));
-            setHasInitializedProveedores(true);
-        }
-    }, [proveedoresTelas, hasInitializedProveedores]);
 
     useEffect(() => {
         const handleClickOutside = (event) => {
@@ -407,8 +392,8 @@ const TelasPage = () => {
                     </div>
 
                     <div className="v-multi-select-container" ref={proveedoresRef}>
-                        <button type="button" className={`v-multi-select-btn ${selectedProveedores.length > 0 ? 'active-filter' : ''} ${isProveedoresOpen ? 'open' : ''}`} onClick={() => setIsProveedoresOpen(prev => !prev)}>
-                            <span>{selectedProveedores.length === 0 ? 'Proveedor: Ninguno' : selectedProveedores.length === proveedoresTelas.length ? 'Proveedor: Todos' : `Proveedores (${selectedProveedores.length})`}</span>
+                        <button type="button" className={`v-multi-select-btn ${filtraProveedor ? 'active-filter' : ''} ${isProveedoresOpen ? 'open' : ''}`} onClick={() => setIsProveedoresOpen(prev => !prev)}>
+                            <span>{filtraProveedor ? `Proveedores (${selectedProveedores.length})` : 'Proveedor: Todos'}</span>
                             <FaChevronDown style={{ fontSize: '0.65rem', opacity: 0.7 }} />
                         </button>
                         {isProveedoresOpen && (
@@ -434,8 +419,8 @@ const TelasPage = () => {
                     </div>
 
                     <div className="v-multi-select-container" ref={estadosRef}>
-                        <button type="button" className={`v-multi-select-btn ${selectedEstados.length > 0 ? 'active-filter' : ''} ${isEstadosOpen ? 'open' : ''}`} onClick={() => setIsEstadosOpen(prev => !prev)}>
-                            <span>{selectedEstados.length === 0 ? 'Estado: Ninguno' : selectedEstados.length === estadosTelas.length ? 'Estado: Todos' : `Estados (${selectedEstados.length})`}</span>
+                        <button type="button" className={`v-multi-select-btn ${filtraEstado ? 'active-filter' : ''} ${isEstadosOpen ? 'open' : ''}`} onClick={() => setIsEstadosOpen(prev => !prev)}>
+                            <span>{filtraEstado ? `Estados (${selectedEstados.length})` : 'Estado: Todos'}</span>
                             <FaChevronDown style={{ fontSize: '0.65rem', opacity: 0.7 }} />
                         </button>
                         {isEstadosOpen && (

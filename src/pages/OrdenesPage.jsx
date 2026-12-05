@@ -168,16 +168,18 @@ const OrdenesPage = () => {
   const [filteredOrdenes, setFilteredOrdenes] = useState([]);
   const [vendedores, setVendedores] = useState([]);
 
-  // Estados de Filtros Multi-Select
+  // Estados de Filtros Multi-Select. (2026-12-05) Sin nada marcado no se filtra: se ven
+  // todos. Así «Ninguno» solo desmarca para elegir uno, en vez de dejar la tabla vacía.
   const [selectedProveedores, setSelectedProveedores] = useState([]);
   const [isProveedoresOpen, setIsProveedoresOpen] = useState(false);
   const proveedoresRef = useRef(null);
-  const [hasInitializedProveedores, setHasInitializedProveedores] = useState(false);
 
   const [selectedVendedores, setSelectedVendedores] = useState([]);
   const [isVendedoresOpen, setIsVendedoresOpen] = useState(false);
   const vendedoresRef = useRef(null);
-  const [hasInitializedVendedores, setHasInitializedVendedores] = useState(false);
+  // Quienes tienen órdenes con los demás filtros (sin el de vendedor): las opciones no
+  // dependen de los vendedores marcados, para que al elegir uno los demás sigan ahí.
+  const [nombresConOrdenes, setNombresConOrdenes] = useState(null);
 
   const [selectedEstados, setSelectedEstados] = useState(['en_proceso']);
   const [isEstadosOpen, setIsEstadosOpen] = useState(false);
@@ -277,41 +279,21 @@ const OrdenesPage = () => {
     fetchVendedores();
   }, [token]);
 
+  // Vendedores con órdenes (los nombres salen de la última consulta sin filtro de vendedor),
+  // más los marcados, que nunca desaparecen de la lista.
   const vendedoresActivos = React.useMemo(() => {
-    // Extraer vendedores activos directamente del resultado filtrado — sin segundo request
-    const sellersMap = new Map();
-    filteredOrdenes.forEach(orden => {
-      if (orden.vendedor) {
-        sellersMap.set(orden.vendedor.toLowerCase(), true);
-      }
-    });
-    return vendedores.filter(v => v.first_name && sellersMap.has(v.first_name.toLowerCase()));
-  }, [filteredOrdenes, vendedores]);
+    const nombres = nombresConOrdenes || new Set();
+    return vendedores.filter(v => selectedVendedores.includes(v.id) || nombres.has(v.first_name.toLowerCase()));
+  }, [nombresConOrdenes, vendedores, selectedVendedores]);
 
-  useEffect(() => {
-    if (vendedoresActivos.length === 0) return;
-    if (!hasInitializedVendedores) {
-      setSelectedVendedores(vendedoresActivos.map(v => v.id));
-      setHasInitializedVendedores(true);
-    } else {
-      // Depura ids que ya no están activos (p. ej. al cambiar otro filtro y que un
-      // vendedor deje de tener resultados) — si no, el botón Todos/Ninguno queda
-      // desincronizado porque selectedVendedores sigue siendo más grande que la
-      // lista de checkboxes realmente mostrada.
-      setSelectedVendedores(prev => {
-        const activeIds = new Set(vendedoresActivos.map(v => v.id));
-        const pruned = prev.filter(id => activeIds.has(id));
-        return pruned.length === prev.length ? prev : pruned;
-      });
-    }
-  }, [vendedoresActivos, hasInitializedVendedores]);
-
-  useEffect(() => {
-    if (proveedores.length > 0 && !hasInitializedProveedores) {
-      setSelectedProveedores(proveedores.map(p => p.id));
-      setHasInitializedProveedores(true);
-    }
-  }, [proveedores, hasInitializedProveedores]);
+  // Un filtro solo filtra con parte de sus opciones marcadas: sin ninguna o con todas, se ven todos.
+  const filtraProveedor = selectedProveedores.length > 0 && selectedProveedores.length < proveedores.length;
+  const filtraVendedor = selectedVendedores.length > 0 && selectedVendedores.length < vendedoresActivos.length;
+  const filtraEstado = selectedEstados.length > 0 && selectedEstados.length < estados.length - 1;
+  const filtroProveedor = filtraProveedor ? selectedProveedores.join(',') : '';
+  const filtroVendedor = filtraVendedor && user?.role !== 'vendedor' ? selectedVendedores.join(',') : '';
+  const filtroEstado = filtraEstado ? selectedEstados.join(',') : '';
+  const filtroExhibicion = selectedExhibiciones.length === 1 ? selectedExhibiciones[0] : '';
 
   useEffect(() => {
     if (!user) return;
@@ -321,22 +303,15 @@ const OrdenesPage = () => {
       try {
         const params = { ordering: '-id' };
 
-        if (selectedEstados.length > 0) params.estado = selectedEstados.join(',');
-        else params.estado = 'ninguno_imposible';
-
-        if (selectedProveedores.length > 0) params.id_proveedor = selectedProveedores.join(',');
-        else if (hasInitializedProveedores) params.id_proveedor = 'ninguno_imposible';
-
-        if (user?.role !== 'vendedor') {
-          if (selectedVendedores.length > 0) params.id_vendedor = selectedVendedores.join(',');
-          else if (hasInitializedVendedores) params.id_vendedor = '-1';
-        }
-
-        if (selectedExhibiciones.length === 1) params.es_exhibicion = selectedExhibiciones[0];
+        if (filtroEstado) params.estado = filtroEstado;
+        if (filtroProveedor) params.id_proveedor = filtroProveedor;
+        if (filtroVendedor) params.id_vendedor = filtroVendedor;
+        if (filtroExhibicion) params.es_exhibicion = filtroExhibicion;
 
         const response = await API.get(`/listar-pedidos/`, { params });
         let fetchedOrdenes = Array.isArray(response.data.results) ? response.data.results : (Array.isArray(response.data) ? response.data : []);
         setFilteredOrdenes(fetchedOrdenes);
+        if (!params.id_vendedor) setNombresConOrdenes(new Set(fetchedOrdenes.map(o => o.vendedor?.toLowerCase()).filter(Boolean)));
 
       } catch {
         setErrorMessage('Error al cargar las órdenes.');
@@ -347,7 +322,7 @@ const OrdenesPage = () => {
     };
 
     fetchOrdenes();
-  }, [selectedProveedores, selectedVendedores, selectedEstados, selectedExhibiciones, token, user, hasInitializedProveedores, hasInitializedVendedores]);
+  }, [filtroProveedor, filtroVendedor, filtroEstado, filtroExhibicion, token, user]);
 
 
 
@@ -588,8 +563,8 @@ const OrdenesPage = () => {
           </div>
 
           <div className="v-multi-select-container" ref={proveedoresRef}>
-            <button type="button" className={`v-multi-select-btn ${selectedProveedores.length > 0 ? 'active-filter' : ''} ${isProveedoresOpen ? 'open' : ''}`} onClick={() => setIsProveedoresOpen(prev => !prev)}>
-              <span>{selectedProveedores.length === 0 ? 'Proveedor: Ninguno' : selectedProveedores.length === proveedores.length ? 'Proveedor: Todos' : `Proveedores (${selectedProveedores.length})`}</span>
+            <button type="button" className={`v-multi-select-btn ${filtraProveedor ? 'active-filter' : ''} ${isProveedoresOpen ? 'open' : ''}`} onClick={() => setIsProveedoresOpen(prev => !prev)}>
+              <span>{filtraProveedor ? `Proveedores (${selectedProveedores.length})` : 'Proveedor: Todos'}</span>
               <FaChevronDown style={{ fontSize: '0.65rem', opacity: 0.7 }} />
             </button>
             {isProveedoresOpen && (
@@ -610,8 +585,8 @@ const OrdenesPage = () => {
 
           {hasPermission('VER_TODAS_ORDENES') && (
             <div className="v-multi-select-container" ref={vendedoresRef}>
-              <button type="button" className={`v-multi-select-btn ${selectedVendedores.length > 0 ? 'active-filter' : ''} ${isVendedoresOpen ? 'open' : ''}`} onClick={() => setIsVendedoresOpen(prev => !prev)}>
-                <span>{selectedVendedores.length === 0 ? 'Vendedor: Ninguno' : selectedVendedores.length === vendedoresActivos.length ? 'Vendedor: Todos' : `Vendedores (${selectedVendedores.length})`}</span>
+              <button type="button" className={`v-multi-select-btn ${filtraVendedor ? 'active-filter' : ''} ${isVendedoresOpen ? 'open' : ''}`} onClick={() => setIsVendedoresOpen(prev => !prev)}>
+                <span>{filtraVendedor ? `Vendedores (${selectedVendedores.length})` : 'Vendedor: Todos'}</span>
                 <FaChevronDown style={{ fontSize: '0.65rem', opacity: 0.7 }} />
               </button>
               {isVendedoresOpen && (
@@ -632,8 +607,8 @@ const OrdenesPage = () => {
           )}
 
           <div className="v-multi-select-container" ref={estadosRef}>
-            <button type="button" className={`v-multi-select-btn ${selectedEstados.length > 0 ? 'active-filter' : ''} ${isEstadosOpen ? 'open' : ''}`} onClick={() => setIsEstadosOpen(prev => !prev)}>
-              <span>{selectedEstados.length === 0 ? 'Estado: Ninguno' : selectedEstados.length === estados.length - 1 ? 'Estado: Todos' : selectedEstados.length === 1 ? `Estado: ${estados.find(e => e.value === selectedEstados[0])?.label || ''}` : `Estados (${selectedEstados.length})`}</span>
+            <button type="button" className={`v-multi-select-btn ${filtraEstado ? 'active-filter' : ''} ${isEstadosOpen ? 'open' : ''}`} onClick={() => setIsEstadosOpen(prev => !prev)}>
+              <span>{!filtraEstado ? 'Estado: Todos' : selectedEstados.length === 1 ? `Estado: ${estados.find(e => e.value === selectedEstados[0])?.label || ''}` : `Estados (${selectedEstados.length})`}</span>
               <FaChevronDown style={{ fontSize: '0.65rem', opacity: 0.7 }} />
             </button>
             {isEstadosOpen && (
@@ -653,8 +628,8 @@ const OrdenesPage = () => {
           </div>
 
           <div className="v-multi-select-container" ref={exhibicionesRef}>
-            <button type="button" className={`v-multi-select-btn ${selectedExhibiciones.length > 0 ? 'active-filter' : ''} ${isExhibicionesOpen ? 'open' : ''}`} onClick={() => setIsExhibicionesOpen(prev => !prev)}>
-              <span>{selectedExhibiciones.length === 0 ? 'Exhibición: Ninguno' : selectedExhibiciones.length === 2 ? 'Exhibición: Todas' : selectedExhibiciones.includes('true') ? 'Exhibición: Sí' : 'Exhibición: No'}</span>
+            <button type="button" className={`v-multi-select-btn ${selectedExhibiciones.length === 1 ? 'active-filter' : ''} ${isExhibicionesOpen ? 'open' : ''}`} onClick={() => setIsExhibicionesOpen(prev => !prev)}>
+              <span>{selectedExhibiciones.length !== 1 ? 'Exhibición: Todas' : selectedExhibiciones.includes('true') ? 'Exhibición: Sí' : 'Exhibición: No'}</span>
               <FaChevronDown style={{ fontSize: '0.65rem', opacity: 0.7 }} />
             </button>
             {isExhibicionesOpen && (

@@ -15,6 +15,7 @@ import RemisionModal from '../components/RemisionModal';
 import SalesSummaryReport from '../components/SalesSummaryReport';
 import ExpedienteVenta from '../components/ExpedienteVenta';
 import FacturadoVenta from '../components/FacturadoVenta';
+import AnexoVenta from '../components/AnexoVenta';
 import { ProductosEsqueleto } from '../components/ProductosVenta';
 import { fraccionVenta, participantesVenta } from '../utils/ventasCompartidas';
 
@@ -139,6 +140,11 @@ const Ventas = () => {
         [vendedoresActivos, excluidosSet]
     );
     const todosLosVendedores = selectedVendedores.length === vendedoresActivos.length;
+    // (2026-12-05) Sin nada marcado no se filtra: «Ninguno» solo desmarca para elegir uno,
+    // en vez de dejar la tabla vacía. Igual en Estado y Sede.
+    const ningunVendedor = vendedoresActivos.length > 0 && selectedVendedores.length === 0;
+    const excluidosAplicados = React.useMemo(() => (ningunVendedor ? [] : vendedoresExcluidos), [ningunVendedor, vendedoresExcluidos]);
+    const excluidosAplicadosSet = React.useMemo(() => new Set(excluidosAplicados), [excluidosAplicados]);
 
     const canSeeAll = hasPermission('VER_TODAS_VENTAS');
 
@@ -146,9 +152,9 @@ const Ventas = () => {
     // los marcados; sin filtro, la empresa completa (100 % de cada venta).
     const cuentaParticipante = React.useMemo(() => {
         if (!canSeeAll) return id => id === String(usuario?.id);
-        if (vendedoresExcluidos.length === 0) return null;
-        return id => !excluidosSet.has(id);
-    }, [canSeeAll, usuario, vendedoresExcluidos, excluidosSet]);
+        if (excluidosAplicados.length === 0) return null;
+        return id => !excluidosAplicadosSet.has(id);
+    }, [canSeeAll, usuario, excluidosAplicados, excluidosAplicadosSet]);
 
     const hasFeriaInPeriod = React.useMemo(() => {
         return reportSales.some(venta => venta.es_feria_hogar);
@@ -160,6 +166,11 @@ const Ventas = () => {
         }
     }, [hasFeriaInPeriod]);
 
+    // Sede: sin ninguna sede marcada entran todas; si solo queda marcada «Feria del Hogar»,
+    // solo las de feria.
+    const soloFeria = selectedSedes.length === 0 && hasFeriaInPeriod && includeFeria;
+    const incluyeFeria = selectedSedes.length === 0 || includeFeria;
+
     // El informe (SalesSummaryReport) debe reflejar los mismos filtros aplicados a la tabla
     // (vendedor, sede, estado, feria) — reportSales trae todo el periodo sin esos filtros
     // (solo fecha + visibilidad por rol) para poder construir las opciones del selector de
@@ -167,22 +178,22 @@ const Ventas = () => {
     const filteredReportSales = React.useMemo(() => {
         return reportSales.filter(venta => {
             const statusRaw = (venta.estado || 'pendiente').toLowerCase();
-            if (!selectedEstados.includes(statusRaw)) return false;
+            if (selectedEstados.length > 0 && !selectedEstados.includes(statusRaw)) return false;
 
             const isFeria = !!venta.es_feria_hogar;
 
             // Las ventas de Feria del Hogar no tienen sede (venta.sede === null) — el filtro
             // de Sede nunca debe ocultarlas, solo el check "Feria del Hogar" las controla.
             // Igual que el backend: una venta normal sin sede tampoco se oculta por sede.
-            if (!isFeria && venta.sede && !selectedSedes.includes(venta.sede)) return false;
-            if (isFeria && !includeFeria) return false;
+            if (isFeria && !incluyeFeria) return false;
+            if (!isFeria && (soloFeria || (venta.sede && selectedSedes.length > 0 && !selectedSedes.includes(venta.sede)))) return false;
 
             // Una venta compartida sigue mientras alguno de sus participantes esté marcado.
-            if (excluidosSet.size > 0 && ![...participantesVenta(venta)].some(id => !excluidosSet.has(id))) return false;
+            if (excluidosAplicadosSet.size > 0 && ![...participantesVenta(venta)].some(id => !excluidosAplicadosSet.has(id))) return false;
 
             return true;
         });
-    }, [reportSales, selectedEstados, selectedSedes, includeFeria, excluidosSet]);
+    }, [reportSales, selectedEstados, selectedSedes, soloFeria, incluyeFeria, excluidosAplicadosSet]);
 
     const totalFiltrado = React.useMemo(
         () => filteredReportSales.reduce((sum, v) => sum + (parseFloat(v.valor_total) || 0) * fraccionVenta(v, cuentaParticipante), 0),
@@ -356,23 +367,15 @@ const Ventas = () => {
                     if (selectedDateFilter.endDate) params.end_date = selectedDateFilter.endDate;
                 }
                 if (!canSeeAll) params.vendedor = usuario.id;
-                if (vendedoresExcluidos.length > 0) params.excluir_vendedores = vendedoresExcluidos.join(',');
-                if (selectedEstados.length > 0) {
-                    params.estado = selectedEstados.join(',');
-                } else {
-                    params.estado = 'ninguno_imposible';
-                }
-                if (selectedSedes.length > 0) {
-                    params.sede = selectedSedes.join(',');
-                } else {
-                    params.sede = 'ninguna_imposible';
-                }
+                if (excluidosAplicados.length > 0) params.excluir_vendedores = excluidosAplicados.join(',');
+                if (selectedEstados.length > 0) params.estado = selectedEstados.join(',');
+                if (selectedSedes.length > 0) params.sede = selectedSedes.join(',');
                 // Las ventas normales siempre pueden pasar este filtro — el check "Feria del
                 // Hogar" (dentro del filtro de Sede) solo decide si las de feria se incluyen.
-                params.es_feria_hogar = includeFeria ? 'true,false' : 'false';
+                params.es_feria_hogar = soloFeria ? 'true' : incluyeFeria ? 'true,false' : 'false';
             }
             return params;
-    }, [debouncedSearchTerm, selectedDateFilter, vendedoresExcluidos, selectedEstados, selectedSedes, includeFeria, usuario, canSeeAll]);
+    }, [debouncedSearchTerm, selectedDateFilter, excluidosAplicados, selectedEstados, selectedSedes, soloFeria, incluyeFeria, usuario, canSeeAll]);
 
     const fetchVentas = useCallback(async (page = 1) => {
         requestCount.current += 1;
@@ -551,6 +554,7 @@ const Ventas = () => {
     };
 
     const allSedeFiltersSelected = selectedSedes.length === sedesOptions.length && (!hasFeriaInPeriod || includeFeria);
+    const sedesTodas = allSedeFiltersSelected || (selectedSedes.length === 0 && !soloFeria);
 
     const selectAllSedes = () => {
         if (allSedeFiltersSelected) {
@@ -706,6 +710,9 @@ const Ventas = () => {
         const { gestion, estado_pedidos: estadoPedidos, valor_lista: valorLista } = response.data;
         setVentas(vs => vs.map(v => (v.id === ventaId ? { ...v, gestion, estado_pedidos: estadoPedidos, valor_lista: valorLista } : v)));
     };
+
+    // (2026-12-05) Al imprimir el anexo a compra, la venta abierta muestra «Anexo impreso».
+    const marcarAnexo = (ventaId) => setVentaDetails(prev => (prev?.id === ventaId ? { ...prev, tiene_anexo: true } : prev));
 
     const refreshVentaDetails = async (ventaId) => {
         setLoadingDetails(true);
@@ -1001,15 +1008,15 @@ const Ventas = () => {
                             <div className="v-multi-select-container" ref={dateRef}>
                                 <button
                                     type="button"
-                                    className={`v-multi-select-btn ${selectedDateFilter.mode === 'months' && selectedDateFilter.periods.length > 0 ? 'active-filter' : selectedDateFilter.mode === 'range' ? 'active-filter' : ''} ${isDateOpen ? 'open' : ''}`}
+                                    className={`v-multi-select-btn ${selectedDateFilter.mode === 'months' && selectedDateFilter.periods.length > 0 && !selectedDateFilter.periods.includes('all') ? 'active-filter' : selectedDateFilter.mode === 'range' ? 'active-filter' : ''} ${isDateOpen ? 'open' : ''}`}
                                     onClick={() => setIsDateOpen(prev => !prev)}
                                 >
                                     <span>
                                         {selectedDateFilter.mode === 'months'
-                                            ? selectedDateFilter.periods.length === 0
-                                                ? 'Mes: Ninguno'
-                                                : selectedDateFilter.periods.includes('all')
-                                                    ? 'Mes: Todos'
+                                            ? selectedDateFilter.periods.length === 0 || selectedDateFilter.periods.includes('all')
+                                                ? 'Mes: Todos'
+                                                : selectedDateFilter.periods.length === 1
+                                                    ? `Mes: ${monthOptions.find(o => o.value === selectedDateFilter.periods[0])?.label || selectedDateFilter.periods[0]}`
                                                     : `Mes: ${selectedDateFilter.periods.length} seleccionados`
                                             : `Rango: ${selectedDateFilter.startDate || '?'} a ${selectedDateFilter.endDate || '?'}`}
                                     </span>
@@ -1072,14 +1079,12 @@ const Ventas = () => {
                             <div className="v-multi-select-container" ref={estadosRef}>
                                 <button
                                     type="button"
-                                    className={`v-multi-select-btn ${selectedEstados.length > 0 ? 'active-filter' : ''} ${isEstadosOpen ? 'open' : ''}`}
+                                    className={`v-multi-select-btn ${selectedEstados.length > 0 && selectedEstados.length < estados.length ? 'active-filter' : ''} ${isEstadosOpen ? 'open' : ''}`}
                                     onClick={() => setIsEstadosOpen(prev => !prev)}
                                 >
                                     <span>
-                                        {selectedEstados.length === 0
-                                            ? 'Estado: Ninguno'
-                                            : selectedEstados.length === estados.length
-                                                ? 'Estado: Todos'
+                                        {selectedEstados.length === 0 || selectedEstados.length === estados.length
+                                            ? 'Estado: Todos'
                                                 : `Estado: ${selectedEstados.map(capitalizeEstado).join(', ')}`}
                                     </span>
                                     <FaChevronDown style={{ fontSize: '0.65rem', opacity: 0.7 }} />
@@ -1113,15 +1118,13 @@ const Ventas = () => {
                             <div className="v-multi-select-container" ref={sedesRef}>
                                 <button
                                     type="button"
-                                    className={`v-multi-select-btn ${(selectedSedes.length > 0 || (hasFeriaInPeriod && includeFeria)) ? 'active-filter' : ''} ${isSedesOpen ? 'open' : ''}`}
+                                    className={`v-multi-select-btn ${!sedesTodas ? 'active-filter' : ''} ${isSedesOpen ? 'open' : ''}`}
                                     onClick={() => setIsSedesOpen(prev => !prev)}
                                 >
                                     <span>
-                                        {selectedSedes.length === 0 && !(hasFeriaInPeriod && includeFeria)
-                                            ? 'Sede: Ninguna'
-                                            : allSedeFiltersSelected
-                                                ? 'Sede: Todas'
-                                                : `Sede: ${[...selectedSedes, ...(hasFeriaInPeriod && includeFeria ? ['Feria del Hogar'] : [])].join(', ')}`}
+                                        {sedesTodas
+                                            ? 'Sede: Todas'
+                                            : `Sede: ${[...selectedSedes, ...(hasFeriaInPeriod && includeFeria ? ['Feria del Hogar'] : [])].join(', ')}`}
                                     </span>
                                     <FaChevronDown style={{ fontSize: '0.65rem', opacity: 0.7 }} />
                                 </button>
@@ -1153,15 +1156,13 @@ const Ventas = () => {
                                 <div className="v-multi-select-container" ref={vendedoresRef}>
                                     <button
                                         type="button"
-                                        className={`v-multi-select-btn ${selectedVendedores.length > 0 ? 'active-filter' : ''} ${isVendedoresOpen ? 'open' : ''}`}
+                                        className={`v-multi-select-btn ${!todosLosVendedores && !ningunVendedor ? 'active-filter' : ''} ${isVendedoresOpen ? 'open' : ''}`}
                                         onClick={() => setIsVendedoresOpen(prev => !prev)}
                                     >
                                         <span>
-                                            {todosLosVendedores
+                                            {todosLosVendedores || ningunVendedor
                                                 ? 'Vendedor: Todos'
-                                                : selectedVendedores.length === 0
-                                                    ? 'Vendedor: Ninguno'
-                                                    : `Vendedores (${selectedVendedores.length})`}
+                                                : `Vendedores (${selectedVendedores.length})`}
                                         </span>
                                         <FaChevronDown style={{ fontSize: '0.65rem', opacity: 0.7 }} />
                                     </button>
@@ -1522,6 +1523,7 @@ const Ventas = () => {
                                                                                 Editar Venta
                                                                             </Button>
                                                                         )}
+                                                                        <AnexoVenta venta={ventaDetails} onImpreso={marcarAnexo} />
                                                                     </div>
                                                                 </div>
 
