@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Símbolo de Davivienda: la casita roja, simplificada para el ícono cuadrado. -->
+  <rect x="42" y="9" width="8" height="16" rx="1.5" fill="#E30518"/>
+  <path fill="#E30518" stroke="#E30518" stroke-width="4" stroke-linejoin="round" d="M32 7 L59 31 H51 V57 H13 V31 H5 Z"/>
+  <path fill="#FFFFFF" d="M26.5 57 V43.5 a5.5 5.5 0 0 1 11 0 V57 Z"/>
+</svg>

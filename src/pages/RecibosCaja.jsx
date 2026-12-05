@@ -41,7 +41,7 @@ import { AdjuntarComprobantes, FotosReciboModal } from '../components/recibos/Fo
 import { miniatura } from '../utils/comprobantesRecibo';
 import '../components/recibos/FotosComprobante.css';
 import { usePendientesIds } from '../hooks/useSharedData';
-import logoDavivienda from '../assets/bancos/davivienda.png';
+import logoDavivienda from '../assets/bancos/davivienda.svg';
 import logoBancolombia from '../assets/bancos/bancolombia.svg';
 
 // --- Helper Components ---
