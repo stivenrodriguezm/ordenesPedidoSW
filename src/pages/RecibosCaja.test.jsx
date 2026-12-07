@@ -57,11 +57,11 @@ describe('Recibos de caja: número automático y fotos del comprobante', () => {
     expect(screen.getAllByText('Efectivo').length).toBeGreaterThan(0);
   });
 
-  it('crea un recibo automático con la foto comprimida y subida', async () => {
+  it('abre en Digital (2026-12-07) y crea el recibo con la foto comprimida y subida', async () => {
     API.post.mockImplementation(async url => ({ data: url.includes('comprobantes/subir') ? { ok: true, url: FOTO } : { ...recibo } }));
     const dialogo = await abrirFormulario();
-    fireEvent.click(within(dialogo).getByRole('button', { name: 'Automático' }));
-    expect(await within(dialogo).findByText("Siguiente: No. 10100")).toBeInTheDocument();
+    expect(within(dialogo).getByRole('button', { name: 'Digital' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await within(dialogo).findByText('Siguiente: No. 10100 · sin papel')).toBeInTheDocument();
     completarPago(dialogo);
     const archivo = new File(['x'], 'pantallazo.png', { type: 'image/png' });
     fireEvent.change(within(dialogo).getByTestId('fc-archivo'), { target: { files: [archivo] } });
@@ -77,15 +77,15 @@ describe('Recibos de caja: número automático y fotos del comprobante', () => {
     expect(await screen.findByText('Recibo No. 10100 creado exitosamente.')).toBeInTheDocument();
   });
 
-  it('abre en Manual, pide el número y solo acepta dígitos', async () => {
+  it('en papel pide el número y solo acepta dígitos', async () => {
     API.post.mockResolvedValue({ data: { ...recibo, id: 4756 } });
     const dialogo = await abrirFormulario();
-    expect(within(dialogo).getByRole('button', { name: 'Manual' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'En papel' }));
     completarPago(dialogo);
     const crear = within(dialogo).getByRole('button', { name: 'Crear Recibo' });
     expect(crear).toBeDisabled();
-    fireEvent.change(within(dialogo).getByLabelText('No. Recibo manual'), { target: { value: 'RC-4756' } });
-    expect(within(dialogo).getByLabelText('No. Recibo manual')).toHaveValue('4756');
+    fireEvent.change(within(dialogo).getByLabelText('No. del recibo en papel'), { target: { value: 'RC-4756' } });
+    expect(within(dialogo).getByLabelText('No. del recibo en papel')).toHaveValue('4756');
     fireEvent.click(crear);
     await waitFor(() => expect(API.post).toHaveBeenCalledWith('/recibos-caja/crear/', expect.objectContaining({ id: 4756, comprobantes: [] }), expect.anything()));
   });
@@ -137,5 +137,70 @@ describe('Desconfirmar un pago (solo administrador, 2026-11-26)', () => {
     conRol('auxiliar');
     const dialogo = await editar();
     expect(within(dialogo).queryByRole('button', { name: /Desconfirmar/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('Recibos impresos para llenar a mano (2026-12-07)', () => {
+  const hoja = { numero: 10123, estado: 'pendiente', usuario: 7, usuario_nombre: 'Ana <Ruiz>', usuario_telefono: '300 123 4567', creado_en: '2026-12-07T21:30:00Z' };
+  const ajena = { ...hoja, numero: 10120, usuario: 9, usuario_nombre: 'Luis Pérez', creado_en: '2026-11-30T15:00:00Z' };
+  const conUsuario = () => render(<QueryClientProvider client={new QueryClient()}><AppContext.Provider value={{ usuario: { id: 7, role: 'vendedor' } }}>
+    <MemoryRouter><RecibosCaja /></MemoryRouter></AppContext.Provider></QueryClientProvider>);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    permisos.actuales = new Set(['ACCESO_RECIBOS', 'CREAR_RECIBO']);
+    API.get.mockImplementation(async url => ({
+      data: url === '/recibos-caja/impresos/' ? [hoja, ajena] : url.includes('siguiente-numero') ? { numero: 10124 } : { results: [], count: 0 },
+    }));
+  });
+
+  it('pide el número, queda a nombre del asesor y muestra la hoja con original y copia', async () => {
+    API.post.mockResolvedValue({ data: hoja });
+    conUsuario();
+    fireEvent.click(await screen.findByRole('button', { name: /Imprimir RC/ }));
+    await waitFor(() => expect(API.post).toHaveBeenCalledWith('/recibos-caja/impresos/crear/', {}, { headers: { 'Idempotency-Key': expect.any(String) } }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Recibo de caja No. 10123' });
+    const hojaHtml = within(dialogo).getByTitle('Vista previa del recibo').getAttribute('srcdoc');
+    expect(hojaHtml).toContain('No. 10123');
+    expect(hojaHtml).toContain('Original · Cliente');
+    expect(hojaHtml).toContain('Copia · Lottus');
+    expect(hojaHtml).toContain('Recibió: Ana &lt;Ruiz&gt;'); // el nombre va escapado
+    expect(hojaHtml).not.toContain('<Ruiz>');
+    expect(within(dialogo).getByRole('button', { name: 'Imprimir' })).toBeInTheDocument();
+  });
+
+  it('lista los impresos y digitaliza uno con su número en «En papel»', async () => {
+    API.post.mockResolvedValue({ data: { ...recibo, id: 10123, origen: 'impreso' } });
+    conUsuario();
+    fireEvent.click(await screen.findByRole('button', { name: /Impresos por digitalizar\s*2/ }));
+    const lista = screen.getByRole('dialog', { name: 'Recibos impresos por digitalizar' });
+    expect(within(lista).getByText('No. 10120')).toBeInTheDocument();
+    expect(within(lista).getByText(/Luis Pérez/)).toBeInTheDocument();
+    expect(within(lista).getByText(/^Hace \d+ días$/)).toBeInTheDocument(); // la de hace una semana se marca
+    // Solo quien la pidió (o quien edita recibos) puede anularla.
+    expect(within(lista).getByRole('button', { name: 'Anular el recibo impreso 10123' })).toBeInTheDocument();
+    expect(within(lista).queryByRole('button', { name: 'Anular el recibo impreso 10120' })).not.toBeInTheDocument();
+    fireEvent.click(within(lista).getAllByRole('button', { name: 'Digitalizar' })[0]);
+    const dialogo = screen.getByRole('dialog', { name: 'Nuevo recibo de caja' });
+    expect(within(dialogo).getByRole('button', { name: 'En papel' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(dialogo).getByLabelText('No. del recibo en papel')).toHaveValue('10123');
+    expect(within(dialogo).getByRole('button', { name: '10123' })).toHaveAttribute('aria-pressed', 'true'); // atajo a sus impresos
+    completarPago(dialogo);
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Crear Recibo' }));
+    await waitFor(() => expect(API.post).toHaveBeenCalledWith('/recibos-caja/crear/', expect.objectContaining({ id: 10123, venta: 555 }), expect.anything()));
+    expect(await screen.findByText('Recibo No. 10123 creado exitosamente.')).toBeInTheDocument();
+  });
+
+  it('anular una hoja exige el motivo', async () => {
+    API.put.mockResolvedValue({ data: { ...hoja, estado: 'anulado' } });
+    conUsuario();
+    fireEvent.click(await screen.findByRole('button', { name: /Impresos por digitalizar/ }));
+    const lista = screen.getByRole('dialog', { name: 'Recibos impresos por digitalizar' });
+    fireEvent.click(within(lista).getByRole('button', { name: 'Anular el recibo impreso 10123' }));
+    const anular = within(lista).getByRole('button', { name: 'Anular' });
+    expect(anular).toBeDisabled();
+    fireEvent.change(within(lista).getByLabelText('Motivo para anular el recibo impreso 10123'), { target: { value: 'Se dañó' } });
+    fireEvent.click(anular);
+    await waitFor(() => expect(API.put).toHaveBeenCalledWith('/recibos-caja/impresos/10123/anular/', { motivo: 'Se dañó' }));
   });
 });

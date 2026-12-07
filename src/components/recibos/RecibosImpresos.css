@@ -1,0 +1,137 @@
+/* Recibos impresos (2026-12-07): vista previa de la hoja y lista por digitalizar. */
+
+/* ── Vista previa ── */
+.rci-modal__nota {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.rci-modal__nota strong { color: var(--text); }
+
+.rci-modal__meta {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.rci-modal__visor {
+  background: var(--gray-200);
+  border-radius: var(--r-lg);
+  padding: 0.75rem;
+}
+
+.rci-modal__hoja {
+  position: relative;
+  margin: 0 auto;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(23, 24, 21, 0.18), 0 8px 24px rgba(23, 24, 21, 0.12);
+  transition: opacity 0.15s ease;
+}
+
+.rci-modal__hoja.is-cargando { opacity: 0; }
+
+.rci-modal__hoja iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  background: #ffffff;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* ── Lista por digitalizar ── */
+.rci-lista__nota {
+  margin: 0 0 0.85rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.rci-lista__error {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.82rem;
+}
+
+.rci-lista__vacio {
+  margin: 0;
+  padding: 1.5rem 0.5rem;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+}
+
+.rci-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+
+.rci-lista__fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.65rem 0.85rem;
+}
+
+.rci-lista__fila + .rci-lista__fila { border-top: 1px solid var(--border); }
+
+.rci-lista__datos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+  min-width: 0;
+}
+
+.rci-lista__datos strong {
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.rci-lista__datos span {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.rci-lista__datos .rci-lista__vieja {
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.rci-lista__acciones {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.rci-lista__anular {
+  flex-basis: 100%;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.rci-lista__anular .lottus-input { flex: 1; min-width: 0; }
+
+@media (max-width: 640px) {
+  .rci-lista__acciones { width: 100%; }
+  .rci-lista__acciones .ds-btn:first-child { flex: 1; }
+}

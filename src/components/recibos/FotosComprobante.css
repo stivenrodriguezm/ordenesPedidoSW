@@ -117,6 +117,52 @@
   color: var(--text);
 }
 
+/* (2026-12-07) En papel: atajos a los recibos impresos del asesor que faltan por digitalizar. */
+.rc-hojas-propias {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  color: var(--text-secondary, var(--gray-500));
+}
+.rc-hojas-propias button {
+  border: 1px solid var(--border, var(--gray-200));
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.rc-hojas-propias button[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--info); }
+
+/* Origen del recibo junto a su número, discreto. */
+.rc-origen {
+  margin-left: 0.4rem;
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted, var(--gray-400));
+}
+
+/* Contador de impresos por digitalizar: abre la lista. */
+.stat-item.rc-stat-impresos {
+  border: 0;
+  background: none;
+  padding: 0.15rem 0.4rem;
+  margin: -0.15rem -0.4rem;
+  border-radius: var(--r-sm);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.stat-item.rc-stat-impresos:hover { background: var(--surface-muted, var(--gray-50)); }
+.stat-item.rc-stat-impresos:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+
 .rc-fotos-btn { position: relative; }
 .rc-fotos-count {
   position: absolute;

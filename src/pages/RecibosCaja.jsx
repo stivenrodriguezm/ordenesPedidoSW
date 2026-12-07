@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { AppContext, usePermissions } from '../AppContext';
 import './RecibosCaja.css';
-import { useIdempotencia } from '../hooks/useIdempotencia';
+import { mensajeDeError, useIdempotencia } from '../hooks/useIdempotencia';
 import { confirmarDescarte, useDialogo } from '../hooks/useDialogo';
 import { useFiltrosUrl } from '../hooks/useFiltrosUrl';
 import API from '../services/api';
@@ -30,7 +30,8 @@ import {
   FaBan,
   FaExclamationTriangle,
   FaCamera,
-  FaUndo
+  FaUndo,
+  FaPrint
 } from 'react-icons/fa';
 import AppNotification from '../components/AppNotification';
 import Modal from '../components/Modal';
@@ -40,6 +41,8 @@ import { formatCOP } from '../utils/formatCOP';
 import { AdjuntarComprobantes, FotosReciboModal } from '../components/recibos/FotosComprobante';
 import { miniatura } from '../utils/comprobantesRecibo';
 import '../components/recibos/FotosComprobante.css';
+import ReciboImpresoModal from '../components/recibos/ReciboImpresoModal';
+import RecibosImpresos from '../components/recibos/RecibosImpresos';
 import { usePendientesIds } from '../hooks/useSharedData';
 import logoDavivienda from '../assets/bancos/davivienda.svg';
 import logoBancolombia from '../assets/bancos/bancolombia.svg';
@@ -81,28 +84,34 @@ const PAYMENT_METHODS = [
 
 const emptyPago = () => ({ metodo_pago: '', valor: '' });
 
-// Número automático o manual (2026-10-28): el formulario siempre abre en Manual (pedido del usuario).
+// (2026-12-07) Cómo nació el recibo; los de talonario no llevan marca.
+const ORIGENES = { digital: 'Digital', impreso: 'Impreso' };
 
-const CreateRCModal = ({ isOpen, onClose, onSave, ventas, isLoading }) => {
+// (2026-12-07) Se acabaron los talonarios: el recibo abre como Digital (número automático).
+// «En papel» es para digitalizar un recibo llenado a mano: una hoja impresa desde la plataforma
+// (número desde 10100, que el servidor valida) o un talonario antiguo. Al digitalizar desde la
+// lista de impresos llega el número en `numeroInicial`.
+
+const CreateRCModal = ({ isOpen, onClose, onSave, ventas, isLoading, numeroInicial, hojasPropias = [] }) => {
   const todayStr = getTodayStr();
 
   const [newRC, setNewRC] = useState({ id: '', fecha: todayStr, venta: '', nota: '', pagos: [emptyPago()] });
   const [ventaSearch, setVentaSearch] = useState('');
   const [showVentaDropdown, setShowVentaDropdown] = useState(false);
-  const [numeroAutomatico, setNumeroAutomatico] = useState(false);
+  const [numeroAutomatico, setNumeroAutomatico] = useState(true);
   const [siguienteNumero, setSiguienteNumero] = useState(null);
   const [comprobantes, setComprobantes] = useState([]);
   const [subiendoFotos, setSubiendoFotos] = useState(0);
 
   useEffect(() => {
     if (isOpen) {
-      setNewRC({ id: '', fecha: todayStr, venta: '', nota: '', pagos: [emptyPago()] });
+      setNewRC({ id: numeroInicial ? String(numeroInicial) : '', fecha: todayStr, venta: '', nota: '', pagos: [emptyPago()] });
       setVentaSearch('');
       setShowVentaDropdown(false);
       setComprobantes([]);
-      setNumeroAutomatico(false);
+      setNumeroAutomatico(!numeroInicial);
     }
-  }, [isOpen]);
+  }, [isOpen, numeroInicial]);
 
   useEffect(() => {
     if (!isOpen || !numeroAutomatico) return undefined;
@@ -177,12 +186,21 @@ const CreateRCModal = ({ isOpen, onClose, onSave, ventas, isLoading }) => {
             <div className="lottus-form-group">
               <label id="rc-numero-label">No. Recibo <span className="lottus-req">*</span></label>
               <div className="rc-numero-modo" role="group" aria-labelledby="rc-numero-label">
-                <button type="button" aria-pressed={numeroAutomatico} onClick={() => setNumeroAutomatico(true)}>Automático</button>
-                <button type="button" aria-pressed={!numeroAutomatico} onClick={() => setNumeroAutomatico(false)}>Manual</button>
+                <button type="button" aria-pressed={numeroAutomatico} onClick={() => setNumeroAutomatico(true)}>Digital</button>
+                <button type="button" aria-pressed={!numeroAutomatico} onClick={() => setNumeroAutomatico(false)}>En papel</button>
               </div>
               {numeroAutomatico
-                ? <div className="rc-numero-auto" aria-live="polite">{siguienteNumero ? `Siguiente: No. ${siguienteNumero}` : 'Se asigna al guardar'}</div>
-                : <input type="text" inputMode="numeric" name="id" value={newRC.id} onChange={handleChange} required placeholder="Ej: 4756" className="lottus-input" aria-label="No. Recibo manual" />}
+                ? <div className="rc-numero-auto" aria-live="polite">{siguienteNumero ? `Siguiente: No. ${siguienteNumero} · sin papel` : 'Se asigna al guardar'}</div>
+                : <input type="text" inputMode="numeric" name="id" value={newRC.id} onChange={handleChange} required placeholder="No. escrito en el recibo" className="lottus-input" aria-label="No. del recibo en papel" />}
+              {!numeroAutomatico && hojasPropias.length > 0 && (
+                <div className="rc-hojas-propias">
+                  <span>Tus impresos:</span>
+                  {hojasPropias.slice(0, 6).map(h => (
+                    <button key={h.numero} type="button" aria-pressed={newRC.id === String(h.numero)}
+                      onClick={() => setNewRC({ ...newRC, id: String(h.numero) })}>{h.numero}</button>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="lottus-form-group">
               <label>Fecha <span className="lottus-req">*</span></label>
@@ -682,6 +700,13 @@ const RecibosCaja = () => {
     query: ''
   });
   const [isCreatingRC, setIsCreatingRC] = useState(false);
+  const [numeroADigitalizar, setNumeroADigitalizar] = useState(null);
+  // (2026-12-07) Recibos impresos para llenar a mano: los pendientes, el que se ve y la lista.
+  const [hojas, setHojas] = useState([]);
+  const [hojaAbierta, setHojaAbierta] = useState(null); // { hoja, nueva }
+  const [verHojas, setVerHojas] = useState(false);
+  const [imprimiendoHoja, setImprimiendoHoja] = useState(false);
+  const idempotenciaHoja = useIdempotencia();
   const [editTarget, setEditTarget] = useState(null);
   const [fotosTarget, setFotosTarget] = useState(null);
   const { data: pendientesIds = [], isError: pendientesIdsError, error: pendientesIdsErr } = usePendientesIds({ para: 'recibos' });
@@ -756,6 +781,41 @@ const RecibosCaja = () => {
     fetchData(filters, currentPage);
   }, [filters, currentPage, fetchData]);
 
+  const fetchHojas = useCallback(async () => {
+    try {
+      const { data } = await API.get('/recibos-caja/impresos/');
+      setHojas(Array.isArray(data) ? data : []);
+    } catch {
+      setHojas([]);
+    }
+  }, []);
+
+  useEffect(() => { fetchHojas(); }, [fetchHojas]);
+
+  const hojasPropias = useMemo(() => hojas.filter(h => h.usuario === usuario?.id), [hojas, usuario]);
+
+  const imprimirHojaNueva = async () => {
+    if (imprimiendoHoja) return;
+    setImprimiendoHoja(true);
+    setNotification({ message: '', type: '' });
+    try {
+      const { data } = await API.post('/recibos-caja/impresos/crear/', {}, { headers: idempotenciaHoja.cabeceras({}) });
+      idempotenciaHoja.confirmar();
+      setVerHojas(false);
+      setHojaAbierta({ hoja: data, nueva: true });
+      fetchHojas();
+    } catch (error) {
+      setNotification({ message: mensajeDeError(error, 'No se pudo asignar el número del recibo. Intenta de nuevo.'), type: 'error' });
+    } finally {
+      setImprimiendoHoja(false);
+    }
+  };
+
+  const abrirNuevoRecibo = (numero = null) => {
+    setNumeroADigitalizar(numero);
+    setIsCreatingRC(true);
+  };
+
   useEffect(() => {
     if (location.state?.openForm) {
       setIsCreatingRC(true);
@@ -786,9 +846,10 @@ const RecibosCaja = () => {
     try {
       const { data: creado } = await API.post(`/recibos-caja/crear/`, rcData, { headers: idempotencia.cabeceras(rcData) });
       idempotencia.confirmar();
-      setNotification({ message: rcData.numero_automatico ? `Recibo No. ${creado.id} creado exitosamente.` : 'Recibo creado exitosamente.', type: 'success' });
+      setNotification({ message: `Recibo No. ${creado.id} creado exitosamente.`, type: 'success' });
       setIsCreatingRC(false);
       fetchData(filters, 1);
+      if (creado.origen === 'impreso') fetchHojas();
     } catch (error) {
       const data = error.response?.data;
       const errorMsg = data?.detail || data?.error || (typeof data === 'string' ? data : (data ? JSON.stringify(data) : 'Error al crear el recibo.'));
@@ -889,8 +950,14 @@ const RecibosCaja = () => {
               <Button variant="ghost" icon={FaFileExport} onClick={exportData} loading={exportando} disabled={isLoading} aria-label="Exportar Excel" title="Exportar Excel" />
             )}
             {hasPermission('CREAR_RECIBO') && (
-              <Button variant="primary" icon={FaPlus} onClick={() => setIsCreatingRC(true)}>
-                <span className="long-text">Nuevo Ingreso</span>
+              <Button variant="secondary" icon={FaPrint} onClick={imprimirHojaNueva} loading={imprimiendoHoja}
+                title="Pide un número y prepara la hoja para llenar a mano">
+                Imprimir RC
+              </Button>
+            )}
+            {hasPermission('CREAR_RECIBO') && (
+              <Button variant="primary" icon={FaPlus} onClick={() => abrirNuevoRecibo()}>
+                <span className="long-text">Nuevo recibo</span>
                 <span className="short-text">Nuevo</span>
               </Button>
             )}
@@ -908,6 +975,17 @@ const RecibosCaja = () => {
             <span className="stat-value">{stats.pending}</span>
           </div>
         </div>
+
+        {(hojas.length > 0 || hasPermission('CREAR_RECIBO')) && (
+          <button type="button" className="stat-item rc-stat-impresos" onClick={() => setVerHojas(true)}
+            title="Recibos impresos que faltan por registrar en la plataforma">
+            <div className={`stat-icon${hojas.length ? ' warning' : ''}`}><FaPrint /></div>
+            <div className="stat-info">
+              <span className="stat-label">Impresos por digitalizar</span>
+              <span className="stat-value">{hojas.length}</span>
+            </div>
+          </button>
+        )}
       </div>
 
       <div className="ds-card recibos-filters ds-fade-in" style={{ padding: '0.75rem 1rem', marginBottom: '1.5rem' }}>
@@ -1007,7 +1085,7 @@ const RecibosCaja = () => {
                         className={`table-row-hover ${isMultiple ? 'table-row-clickable' : ''}`}
                         onClick={isMultiple ? () => setExpandedReciboId(isExpanded ? null : item.id) : undefined}
                       >
-                        <td className="font-bold">#{item.id}</td>
+                        <td className="font-bold">#{item.id}{ORIGENES[item.origen] && <span className="rc-origen">{ORIGENES[item.origen]}</span>}</td>
                         <td className="text-muted">{formatDate(item.fecha)}</td>
                         <td><span className="venta-tag">#{item.venta}</span></td>
                         <td className="text-muted">{item.vendedor_nombre || '-'}</td>
@@ -1191,9 +1269,27 @@ const RecibosCaja = () => {
         onClose={() => setIsCreatingRC(false)}
         onSave={handleCreateRC}
         ventas={ventas}
-        mediosPago={mediosPago}
         isLoading={isSubmitting}
+        numeroInicial={numeroADigitalizar}
+        hojasPropias={hojasPropias}
       />
+
+      {verHojas && (
+        <RecibosImpresos
+          hojas={hojas}
+          usuarioId={usuario?.id}
+          puedeCrear={hasPermission('CREAR_RECIBO')}
+          puedeEditar={hasPermission('EDITAR_RECIBO')}
+          imprimiendo={imprimiendoHoja}
+          onImprimirNueva={imprimirHojaNueva}
+          onReimprimir={hoja => setHojaAbierta({ hoja, nueva: false })}
+          onDigitalizar={hoja => { setVerHojas(false); abrirNuevoRecibo(hoja.numero); }}
+          onCambio={fetchHojas}
+          onClose={() => setVerHojas(false)}
+        />
+      )}
+
+      {hojaAbierta && <ReciboImpresoModal hoja={hojaAbierta.hoja} nueva={hojaAbierta.nueva} onClose={() => setHojaAbierta(null)} />}
 
       <EditRCModal
         isOpen={!!editTarget}
@@ -1230,8 +1326,14 @@ const RecibosCaja = () => {
           <div className="rc-confirm-container">
             <div className="rc-confirm-row">
               <span className="rc-confirm-label">N° Recibo</span>
-              <span className="rc-confirm-val font-mono">#{confirmTarget.recibo.id}</span>
+              <span className="rc-confirm-val"><span className="font-mono">#{confirmTarget.recibo.id}</span>{ORIGENES[confirmTarget.recibo.origen] ? ` · ${ORIGENES[confirmTarget.recibo.origen]}` : ''}</span>
             </div>
+            {confirmTarget.recibo.creado_por_nombre && (
+              <div className="rc-confirm-row">
+                <span className="rc-confirm-label">Registrado por</span>
+                <span className="rc-confirm-val">{confirmTarget.recibo.creado_por_nombre}</span>
+              </div>
+            )}
             <div className="rc-confirm-row">
               <span className="rc-confirm-label">Valor del Pago</span>
               <span className="rc-confirm-val amount">{formatCurrency(confirmTarget.pago.valor)}</span>
