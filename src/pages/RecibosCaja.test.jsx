@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -178,6 +178,16 @@ describe('Recibos impresos para llenar a mano (2026-12-07)', () => {
     expect(hojaHtml).toContain('Recibió: Ana &lt;Ruiz&gt;'); // el nombre va escapado
     expect(hojaHtml).not.toContain('<Ruiz>');
     expect(within(dialogo).getByRole('button', { name: 'Imprimir' })).toBeInTheDocument();
+  });
+
+  it('el rol vendedor imprime sin «Crear recibo»; otros roles lo necesitan', async () => {
+    permisos.actuales = new Set();
+    conUsuario('vendedor');
+    expect(await screen.findByRole('button', { name: /Imprimir RC/ })).toBeInTheDocument();
+    cleanup();
+    conUsuario('marketing');
+    await screen.findByRole('button', { name: /Nuevo/ });
+    expect(screen.queryByRole('button', { name: /Imprimir RC/ })).not.toBeInTheDocument();
   });
 
   it('el asesor ve sus impresos pero no los digitaliza', async () => {

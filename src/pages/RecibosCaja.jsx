@@ -937,6 +937,8 @@ const RecibosCaja = () => {
   // (2026-12-07) Cualquiera crea recibos digitales en sus ventas; los de papel (hoja impresa o
   // talonario) solo los digitalizan administrador y auxiliar. El servidor aplica lo mismo.
   const puedeDigitalizar = ['administrador', 'auxiliar'].includes(usuario?.role);
+  // El rol vendedor siempre imprime hojas de RC para llenar a mano; los demás, con «Crear recibo».
+  const puedeImprimir = usuario?.role === 'vendedor' || hasPermission('CREAR_RECIBO');
 
   return (
     <div className="ds-page recibos-page ds-fade-in">
@@ -955,7 +957,7 @@ const RecibosCaja = () => {
             {usuario?.role === 'administrador' && (
               <Button variant="ghost" icon={FaFileExport} onClick={exportData} loading={exportando} disabled={isLoading} aria-label="Exportar Excel" title="Exportar Excel" />
             )}
-            {hasPermission('CREAR_RECIBO') && (
+            {puedeImprimir && (
               <Button variant="secondary" icon={FaPrint} onClick={imprimirHojaNueva} loading={imprimiendoHoja}
                 title="Pide un número y prepara la hoja para llenar a mano">
                 Imprimir RC
@@ -980,7 +982,7 @@ const RecibosCaja = () => {
           </div>
         </div>
 
-        {(hojas.length > 0 || hasPermission('CREAR_RECIBO')) && (
+        {(hojas.length > 0 || puedeImprimir) && (
           <button type="button" className="stat-item rc-stat-impresos" onClick={() => setVerHojas(true)}
             title="Recibos impresos que faltan por registrar en la plataforma">
             <div className={`stat-icon${hojas.length ? ' warning' : ''}`}><FaPrint /></div>
@@ -1283,7 +1285,7 @@ const RecibosCaja = () => {
         <RecibosImpresos
           hojas={hojas}
           usuarioId={usuario?.id}
-          puedeCrear={hasPermission('CREAR_RECIBO')}
+          puedeCrear={puedeImprimir}
           puedeDigitalizar={puedeDigitalizar}
           puedeEditar={hasPermission('EDITAR_RECIBO')}
           imprimiendo={imprimiendoHoja}

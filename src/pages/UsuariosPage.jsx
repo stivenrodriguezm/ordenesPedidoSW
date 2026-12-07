@@ -259,7 +259,7 @@ const FEATURES_CATALOG = [
       { code: "CREAR_INGRESO_CAJA", label: "Registrar ingresos manuales" },
       { code: "CREAR_EGRESO_CAJA", label: "Registrar egresos manuales" },
       { code: "ACCESO_RECIBOS", label: "Ver los recibos de caja de todas las ventas que ve (sin esto, solo los de sus ventas)" },
-      { code: "CREAR_RECIBO", label: "Imprimir RC para llenar a mano (los digitales de sus ventas los crea cualquiera; los de papel los digitaliza administrador o auxiliar)" },
+      { code: "CREAR_RECIBO", label: "Imprimir RC para llenar a mano (el rol vendedor siempre puede; los digitales de sus ventas los crea cualquiera y los de papel los digitaliza administrador o auxiliar)" },
       { code: "EDITAR_RECIBO", label: "Editar Recibo de Caja" },
       { code: "APROBAR_RECIBO", label: "Confirmar Recibo de Caja" },
       { code: "VER_NOMINA", label: "Consultar la nómina de asesores (comisiones, bonificaciones, básicos)" },
