@@ -152,7 +152,8 @@ function App() {
                   <Route path="/nuevaVenta" element={<Navigate to="/ventas/nueva" replace />} />
                   <Route path="/EditarVenta/:id/" element={<Navigate to="/ventas/:id/editar" replace />} />
                   <Route path="/caja" element={<PrivateRoute feature="ACCESO_CAJA"><Caja /></PrivateRoute>} />
-                  <Route path="/recibos-caja" element={<PrivateRoute feature="ACCESO_RECIBOS"><RecibosCaja /></PrivateRoute>} />
+                  {/* (2026-12-07) Sin permiso: cualquiera agrega recibos digitales a sus ventas y ve los de ellas. */}
+                  <Route path="/recibos-caja" element={<PrivateRoute><RecibosCaja /></PrivateRoute>} />
                   <Route path="/comprobantes-egreso" element={<PrivateRoute feature="ACCESO_EGRESOS"><ComprobantesEgreso /></PrivateRoute>} />
                   <Route path="/comprobantes-egreso/pagos" element={<PrivateRoute><PagosBancariosPage /></PrivateRoute>} />
                   <Route path="/comprobantes-egreso/nuevo" element={<PrivateRoute feature="CREAR_COMPROBANTE_EGRESO"><NuevaComprobanteEgresoPage /></PrivateRoute>} />

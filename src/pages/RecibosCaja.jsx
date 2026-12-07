@@ -90,9 +90,10 @@ const ORIGENES = { digital: 'Digital', impreso: 'Impreso' };
 // (2026-12-07) Se acabaron los talonarios: el recibo abre como Digital (número automático).
 // «En papel» es para digitalizar un recibo llenado a mano: una hoja impresa desde la plataforma
 // (número desde 10100, que el servidor valida) o un talonario antiguo. Al digitalizar desde la
-// lista de impresos llega el número en `numeroInicial`.
+// lista de impresos llega el número en `numeroInicial`. Solo administrador y auxiliar digitalizan
+// (`puedePapel`); los demás crean digitales en sus ventas.
 
-const CreateRCModal = ({ isOpen, onClose, onSave, ventas, isLoading, numeroInicial, hojasPropias = [] }) => {
+const CreateRCModal = ({ isOpen, onClose, onSave, ventas, isLoading, numeroInicial, hojasPropias = [], puedePapel = false }) => {
   const todayStr = getTodayStr();
 
   const [newRC, setNewRC] = useState({ id: '', fecha: todayStr, venta: '', nota: '', pagos: [emptyPago()] });
@@ -185,10 +186,12 @@ const CreateRCModal = ({ isOpen, onClose, onSave, ventas, isLoading, numeroInici
           <div className="lottus-form-row">
             <div className="lottus-form-group">
               <label id="rc-numero-label">No. Recibo <span className="lottus-req">*</span></label>
-              <div className="rc-numero-modo" role="group" aria-labelledby="rc-numero-label">
-                <button type="button" aria-pressed={numeroAutomatico} onClick={() => setNumeroAutomatico(true)}>Digital</button>
-                <button type="button" aria-pressed={!numeroAutomatico} onClick={() => setNumeroAutomatico(false)}>En papel</button>
-              </div>
+              {puedePapel && (
+                <div className="rc-numero-modo" role="group" aria-labelledby="rc-numero-label">
+                  <button type="button" aria-pressed={numeroAutomatico} onClick={() => setNumeroAutomatico(true)}>Digital</button>
+                  <button type="button" aria-pressed={!numeroAutomatico} onClick={() => setNumeroAutomatico(false)}>En papel</button>
+                </div>
+              )}
               {numeroAutomatico
                 ? <div className="rc-numero-auto" aria-live="polite">{siguienteNumero ? `Siguiente: No. ${siguienteNumero} · sin papel` : 'Se asigna al guardar'}</div>
                 : <input type="text" inputMode="numeric" name="id" value={newRC.id} onChange={handleChange} required placeholder="No. escrito en el recibo" className="lottus-input" aria-label="No. del recibo en papel" />}
@@ -931,6 +934,9 @@ const RecibosCaja = () => {
 
   const exportData = () => exportar(filters);
   const puedeAdjuntar = hasPermission('CREAR_RECIBO') || hasPermission('EDITAR_RECIBO');
+  // (2026-12-07) Cualquiera crea recibos digitales en sus ventas; los de papel (hoja impresa o
+  // talonario) solo los digitalizan administrador y auxiliar. El servidor aplica lo mismo.
+  const puedeDigitalizar = ['administrador', 'auxiliar'].includes(usuario?.role);
 
   return (
     <div className="ds-page recibos-page ds-fade-in">
@@ -955,12 +961,10 @@ const RecibosCaja = () => {
                 Imprimir RC
               </Button>
             )}
-            {hasPermission('CREAR_RECIBO') && (
-              <Button variant="primary" icon={FaPlus} onClick={() => abrirNuevoRecibo()}>
-                <span className="long-text">Nuevo recibo</span>
-                <span className="short-text">Nuevo</span>
-              </Button>
-            )}
+            <Button variant="primary" icon={FaPlus} onClick={() => abrirNuevoRecibo()}>
+              <span className="long-text">Nuevo recibo</span>
+              <span className="short-text">Nuevo</span>
+            </Button>
           </>
         }
       />
@@ -1272,6 +1276,7 @@ const RecibosCaja = () => {
         isLoading={isSubmitting}
         numeroInicial={numeroADigitalizar}
         hojasPropias={hojasPropias}
+        puedePapel={puedeDigitalizar}
       />
 
       {verHojas && (
@@ -1279,6 +1284,7 @@ const RecibosCaja = () => {
           hojas={hojas}
           usuarioId={usuario?.id}
           puedeCrear={hasPermission('CREAR_RECIBO')}
+          puedeDigitalizar={puedeDigitalizar}
           puedeEditar={hasPermission('EDITAR_RECIBO')}
           imprimiendo={imprimiendoHoja}
           onImprimirNueva={imprimirHojaNueva}

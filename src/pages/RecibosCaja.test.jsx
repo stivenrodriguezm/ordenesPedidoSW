@@ -20,14 +20,15 @@ vi.mock('../hooks/useSharedData', () => ({ usePendientesIds: () => ({ data: [555
 // La compresión real usa canvas (no existe en jsdom): aquí devuelve el mismo archivo.
 vi.mock('../utils/comprimirImagen', () => ({ comprimirImagen: vi.fn(async archivo => archivo) }));
 
-const pagina = () => render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><RecibosCaja /></MemoryRouter></QueryClientProvider>);
+const pagina = (usuario = { role: 'vendedor' }) => render(<QueryClientProvider client={new QueryClient()}><AppContext.Provider value={{ usuario }}>
+  <MemoryRouter><RecibosCaja /></MemoryRouter></AppContext.Provider></QueryClientProvider>);
 
 const FOTO = 'https://res.cloudinary.com/demo/image/upload/f_auto,q_auto/recibos_caja/a.jpg';
 const recibo = { id: 10100, venta: 555, fecha: '2026-10-28', nota: '', estado: 'Pendiente', metodo_pago: 'Davivienda', valor: '100000',
   pagos: [{ id: 1, metodo_pago: 'Davivienda', valor: '100000', estado: 'Pendiente' }], comprobantes: [{ id: 7, url: FOTO, subido_por_nombre: 'Ana' }] };
 
-const abrirFormulario = async () => {
-  pagina();
+const abrirFormulario = async (usuario) => {
+  pagina(usuario);
   fireEvent.click(await screen.findByRole('button', { name: /Nuevo/ }));
   return screen.getByRole('dialog', { name: 'Nuevo recibo de caja' });
 };
@@ -59,7 +60,7 @@ describe('Recibos de caja: número automático y fotos del comprobante', () => {
 
   it('abre en Digital (2026-12-07) y crea el recibo con la foto comprimida y subida', async () => {
     API.post.mockImplementation(async url => ({ data: url.includes('comprobantes/subir') ? { ok: true, url: FOTO } : { ...recibo } }));
-    const dialogo = await abrirFormulario();
+    const dialogo = await abrirFormulario({ role: 'auxiliar' });
     expect(within(dialogo).getByRole('button', { name: 'Digital' })).toHaveAttribute('aria-pressed', 'true');
     expect(await within(dialogo).findByText('Siguiente: No. 10100 · sin papel')).toBeInTheDocument();
     completarPago(dialogo);
@@ -77,9 +78,20 @@ describe('Recibos de caja: número automático y fotos del comprobante', () => {
     expect(await screen.findByText('Recibo No. 10100 creado exitosamente.')).toBeInTheDocument();
   });
 
-  it('en papel pide el número y solo acepta dígitos', async () => {
+  it('cualquier usuario crea recibos digitales, sin permisos y sin la opción «En papel»', async () => {
+    permisos.actuales = new Set();
+    API.post.mockResolvedValue({ data: { ...recibo } });
+    const dialogo = await abrirFormulario({ role: 'vendedor' });
+    expect(within(dialogo).queryByRole('button', { name: 'En papel' })).not.toBeInTheDocument();
+    expect(await within(dialogo).findByText('Siguiente: No. 10100 · sin papel')).toBeInTheDocument();
+    completarPago(dialogo);
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Crear Recibo' }));
+    await waitFor(() => expect(API.post).toHaveBeenCalledWith('/recibos-caja/crear/', expect.objectContaining({ numero_automatico: true, venta: 555 }), expect.anything()));
+  });
+
+  it('en papel (administrador o auxiliar) pide el número y solo acepta dígitos', async () => {
     API.post.mockResolvedValue({ data: { ...recibo, id: 4756 } });
-    const dialogo = await abrirFormulario();
+    const dialogo = await abrirFormulario({ role: 'administrador' });
     fireEvent.click(within(dialogo).getByRole('button', { name: 'En papel' }));
     completarPago(dialogo);
     const crear = within(dialogo).getByRole('button', { name: 'Crear Recibo' });
@@ -143,8 +155,7 @@ describe('Desconfirmar un pago (solo administrador, 2026-11-26)', () => {
 describe('Recibos impresos para llenar a mano (2026-12-07)', () => {
   const hoja = { numero: 10123, estado: 'pendiente', usuario: 7, usuario_nombre: 'Ana <Ruiz>', usuario_telefono: '300 123 4567', creado_en: '2026-12-07T21:30:00Z' };
   const ajena = { ...hoja, numero: 10120, usuario: 9, usuario_nombre: 'Luis Pérez', creado_en: '2026-11-30T15:00:00Z' };
-  const conUsuario = () => render(<QueryClientProvider client={new QueryClient()}><AppContext.Provider value={{ usuario: { id: 7, role: 'vendedor' } }}>
-    <MemoryRouter><RecibosCaja /></MemoryRouter></AppContext.Provider></QueryClientProvider>);
+  const conUsuario = (role = 'vendedor') => pagina({ id: 7, role });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -169,9 +180,17 @@ describe('Recibos impresos para llenar a mano (2026-12-07)', () => {
     expect(within(dialogo).getByRole('button', { name: 'Imprimir' })).toBeInTheDocument();
   });
 
-  it('lista los impresos y digitaliza uno con su número en «En papel»', async () => {
+  it('el asesor ve sus impresos pero no los digitaliza', async () => {
+    conUsuario('vendedor');
+    fireEvent.click(await screen.findByRole('button', { name: /Impresos por digitalizar/ }));
+    const lista = screen.getByRole('dialog', { name: 'Recibos impresos por digitalizar' });
+    expect(within(lista).getByText('No. 10123')).toBeInTheDocument();
+    expect(within(lista).queryByRole('button', { name: 'Digitalizar' })).not.toBeInTheDocument();
+  });
+
+  it('lista los impresos y el auxiliar digitaliza uno con su número en «En papel»', async () => {
     API.post.mockResolvedValue({ data: { ...recibo, id: 10123, origen: 'impreso' } });
-    conUsuario();
+    conUsuario('auxiliar');
     fireEvent.click(await screen.findByRole('button', { name: /Impresos por digitalizar\s*2/ }));
     const lista = screen.getByRole('dialog', { name: 'Recibos impresos por digitalizar' });
     expect(within(lista).getByText('No. 10120')).toBeInTheDocument();

@@ -12,12 +12,12 @@ const diasDesde = (iso) => Math.floor((Date.now() - new Date(iso).getTime()) / 8
 
 /**
  * Recibos impresos por digitalizar (2026-12-07): hojas con número que se pidieron para llenar
- * a mano y todavía no se registran. Desde aquí se digitalizan (abre «Nuevo recibo» con el
- * número), se reimprimen o se anulan con motivo. El asesor ve las suyas; quien ve todas las
+ * a mano y todavía no se registran. Desde aquí administrador y auxiliar las digitalizan (abre
+ * «Nuevo recibo» con el número); también se reimprimen o se anulan con motivo. El asesor ve las suyas; quien ve todas las
  * ventas, todas. Las de más de 3 días se marcan para que no se olviden.
  */
 export default function RecibosImpresos({
-  hojas, usuarioId, puedeCrear, puedeEditar, imprimiendo, onImprimirNueva, onReimprimir, onDigitalizar, onCambio, onClose,
+  hojas, usuarioId, puedeCrear, puedeDigitalizar, puedeEditar, imprimiendo, onImprimirNueva, onReimprimir, onDigitalizar, onCambio, onClose,
 }) {
   const [anulando, setAnulando] = useState(null); // { numero, motivo }
   const [enviando, setEnviando] = useState(false);
@@ -64,7 +64,7 @@ export default function RecibosImpresos({
                   {dias >= DIAS_AVISO && <span className="rci-lista__vieja">Hace {dias} días</span>}
                 </div>
                 <div className="rci-lista__acciones">
-                  {puedeCrear && <Button size="sm" icon={FaKeyboard} onClick={() => onDigitalizar(h)}>Digitalizar</Button>}
+                  {puedeDigitalizar && <Button size="sm" icon={FaKeyboard} onClick={() => onDigitalizar(h)}>Digitalizar</Button>}
                   <Button size="sm" variant="secondary" icon={FaPrint} onClick={() => onReimprimir(h)} title="Volver a imprimir la misma hoja">Reimprimir</Button>
                   {(propia || puedeEditar) && !enAnulacion && (
                     <Button size="sm" variant="ghost" icon={FaBan} onClick={() => setAnulando({ numero: h.numero, motivo: '' })}
@@ -99,6 +99,7 @@ RecibosImpresos.propTypes = {
   })).isRequired,
   usuarioId: PropTypes.number,
   puedeCrear: PropTypes.bool,
+  puedeDigitalizar: PropTypes.bool,
   puedeEditar: PropTypes.bool,
   imprimiendo: PropTypes.bool,
   onImprimirNueva: PropTypes.func,

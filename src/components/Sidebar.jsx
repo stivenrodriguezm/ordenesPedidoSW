@@ -125,7 +125,7 @@ function Sidebar({ isOpen, onClose, isCollapsed: colapsadoEscritorio, toggleColl
       title: "Finanzas",
       items: [
         { to: "/caja", icon: <FaCashRegister />, label: "Caja", feature: "ACCESO_CAJA" },
-        { to: "/recibos-caja", icon: <FaReceipt />, label: "Recibos de caja", feature: "ACCESO_RECIBOS" },
+        { to: "/recibos-caja", icon: <FaReceipt />, label: "Recibos de caja" }, // todos: recibos de sus ventas
         { to: "/comprobantes-egreso", icon: <FaReceipt />, label: "Comprobantes de egreso", feature: "ACCESO_EGRESOS" },
         { to: "/suministros/facturas", icon: <FaFileInvoice />, label: "Facturas proveedor", feature: "VER_FACTURAS" },
         { to: "/nomina", icon: <FaFileInvoiceDollar />, label: "Nómina", feature: "VER_NOMINA" },
