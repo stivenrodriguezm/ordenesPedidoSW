@@ -1,6 +1,6 @@
 // Recibo de caja para llenar a mano (2026-12-07): el documento que se imprime, aquí o en la
 // Ricoh de la oficina. Una hoja carta con el recibo dos veces (original y copia) y el número
-// que dio la plataforma, a nombre del asesor que lo pidió.
+// que dio la plataforma al imprimirla, a nombre del asesor que la pidió.
 import css from './ReciboImpreso.css?raw';
 
 const MEDIOS = ['Efectivo', 'Davivienda', 'Bancolombia', 'Bold', 'Datáfono Lottus'];
@@ -18,7 +18,10 @@ export const fechaCorta = (iso) => {
   return `${dia}-${mes}-${anio}`;
 };
 
-export const tituloReciboImpreso = (hoja) => `Recibo de caja No. ${hoja.numero}`;
+// (2026-12-10) La hoja nueva se ve sin número: el número se asigna al imprimir.
+export const tituloReciboImpreso = (hoja) => (hoja.numero ? `Recibo de caja No. ${hoja.numero}` : 'Recibo de caja para llenar a mano');
+
+const numeroDe = (hoja) => (hoja.numero ? escapar(hoja.numero) : '———');
 
 const campo = (etiqueta, clase = '') => `<div class="rci-campo ${clase}"><span class="rci-etiqueta">${etiqueta}</span><span class="rci-linea"></span></div>`;
 
@@ -36,7 +39,7 @@ function recibo(hoja, copia) {
         <div class="rci-empresa">Bogotá D.C. · Tel. (601) 761-9348 · www.muebleslottus.com</div>
       </div>
     </div>
-    <div class="rci-numero"><strong>No. ${escapar(hoja.numero)}</strong><span class="rci-copia">${copia}</span></div>
+    <div class="rci-numero"><strong>No. ${numeroDe(hoja)}</strong><span class="rci-copia">${copia}</span></div>
   </header>
   <div class="rci-fila">
     <div class="rci-campo rci-campo--fijo"><span class="rci-etiqueta">Fecha</span>
@@ -59,7 +62,7 @@ function recibo(hoja, copia) {
     <div class="rci-firma"><b>Firma del cliente</b><small>C.C. / NIT</small></div>
   </div>
   <footer class="rci-pie">
-    Recibo No. ${escapar(hoja.numero)} expedido por la plataforma Lottus a nombre de ${asesor} el ${fechaCorta(hoja.creado_en)}.
+    Recibo No. ${numeroDe(hoja)} expedido por la plataforma Lottus a nombre de ${asesor} el ${fechaCorta(hoja.creado_en)}.
     Se registra en la plataforma con este mismo número. Los pagos por transferencia, Bold o datáfono quedan sujetos a confirmación.
   </footer>
 </section>`;

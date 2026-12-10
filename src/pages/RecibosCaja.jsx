@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { AppContext, usePermissions } from '../AppContext';
 import './RecibosCaja.css';
-import { mensajeDeError, useIdempotencia } from '../hooks/useIdempotencia';
+import { useIdempotencia } from '../hooks/useIdempotencia';
 import { confirmarDescarte, useDialogo } from '../hooks/useDialogo';
 import { useFiltrosUrl } from '../hooks/useFiltrosUrl';
 import API from '../services/api';
@@ -38,8 +38,7 @@ import Modal from '../components/Modal';
 import { PageHeader, Button, Badge } from '../components/ui';
 
 import { formatCOP } from '../utils/formatCOP';
-import { AdjuntarComprobantes, FotosReciboModal } from '../components/recibos/FotosComprobante';
-import { miniatura } from '../utils/comprobantesRecibo';
+import { AdjuntarComprobantes, FotosReciboModal, VisorComprobantes } from '../components/recibos/FotosComprobante';
 import '../components/recibos/FotosComprobante.css';
 import ReciboImpresoModal from '../components/recibos/ReciboImpresoModal';
 import RecibosImpresos from '../components/recibos/RecibosImpresos';
@@ -708,7 +707,6 @@ const RecibosCaja = () => {
   const [hojas, setHojas] = useState([]);
   const [hojaAbierta, setHojaAbierta] = useState(null); // { hoja, nueva }
   const [verHojas, setVerHojas] = useState(false);
-  const [imprimiendoHoja, setImprimiendoHoja] = useState(false);
   const idempotenciaHoja = useIdempotencia();
   const [editTarget, setEditTarget] = useState(null);
   const [fotosTarget, setFotosTarget] = useState(null);
@@ -797,21 +795,23 @@ const RecibosCaja = () => {
 
   const hojasPropias = useMemo(() => hojas.filter(h => h.usuario === usuario?.id), [hojas, usuario]);
 
-  const imprimirHojaNueva = async () => {
-    if (imprimiendoHoja) return;
-    setImprimiendoHoja(true);
-    setNotification({ message: '', type: '' });
-    try {
-      const { data } = await API.post('/recibos-caja/impresos/crear/', {}, { headers: idempotenciaHoja.cabeceras({}) });
-      idempotenciaHoja.confirmar();
-      setVerHojas(false);
-      setHojaAbierta({ hoja: data, nueva: true });
-      fetchHojas();
-    } catch (error) {
-      setNotification({ message: mensajeDeError(error, 'No se pudo asignar el número del recibo. Intenta de nuevo.'), type: 'error' });
-    } finally {
-      setImprimiendoHoja(false);
-    }
+  // (2026-12-10) La hoja nueva se abre sin número: se asigna solo al imprimirla (ReciboImpresoModal).
+  const imprimirHojaNueva = () => {
+    setVerHojas(false);
+    setHojaAbierta({
+      nueva: true,
+      hoja: {
+        numero: null, usuario: usuario?.id, creado_en: new Date().toISOString(), usuario_telefono: usuario?.telefono || '',
+        usuario_nombre: [usuario?.first_name, usuario?.last_name].filter(Boolean).join(' ') || usuario?.username || '',
+      },
+    });
+  };
+
+  const asignarNumeroHoja = async () => {
+    const { data } = await API.post('/recibos-caja/impresos/crear/', {}, { headers: idempotenciaHoja.cabeceras({}) });
+    idempotenciaHoja.confirmar();
+    fetchHojas();
+    return data;
   };
 
   const abrirNuevoRecibo = (numero = null) => {
@@ -958,8 +958,8 @@ const RecibosCaja = () => {
               <Button variant="ghost" icon={FaFileExport} onClick={exportData} loading={exportando} disabled={isLoading} aria-label="Exportar Excel" title="Exportar Excel" />
             )}
             {puedeImprimir && (
-              <Button variant="secondary" icon={FaPrint} onClick={imprimirHojaNueva} loading={imprimiendoHoja}
-                title="Pide un número y prepara la hoja para llenar a mano">
+              <Button variant="secondary" icon={FaPrint} onClick={imprimirHojaNueva}
+                title="Prepara la hoja para llenar a mano: el número se asigna al imprimirla">
                 Imprimir RC
               </Button>
             )}
@@ -1288,7 +1288,6 @@ const RecibosCaja = () => {
           puedeCrear={puedeImprimir}
           puedeDigitalizar={puedeDigitalizar}
           puedeEditar={hasPermission('EDITAR_RECIBO')}
-          imprimiendo={imprimiendoHoja}
           onImprimirNueva={imprimirHojaNueva}
           onReimprimir={hoja => setHojaAbierta({ hoja, nueva: false })}
           onDigitalizar={hoja => { setVerHojas(false); abrirNuevoRecibo(hoja.numero); }}
@@ -1297,7 +1296,7 @@ const RecibosCaja = () => {
         />
       )}
 
-      {hojaAbierta && <ReciboImpresoModal hoja={hojaAbierta.hoja} nueva={hojaAbierta.nueva} onClose={() => setHojaAbierta(null)} />}
+      {hojaAbierta && <ReciboImpresoModal hoja={hojaAbierta.hoja} asignar={hojaAbierta.nueva ? asignarNumeroHoja : undefined} onClose={() => setHojaAbierta(null)} />}
 
       <EditRCModal
         isOpen={!!editTarget}
@@ -1367,13 +1366,7 @@ const RecibosCaja = () => {
             {confirmTarget.recibo.comprobantes?.length > 0 && (
               <div className="rc-confirm-fotos">
                 <span className="rc-confirm-label">Comprobantes del cliente</span>
-                <ul className="fc-grid">
-                  {confirmTarget.recibo.comprobantes.map(foto => (
-                    <li key={foto.id} className="fc-item">
-                      <a href={foto.url} target="_blank" rel="noreferrer" title="Ver la foto completa"><img src={miniatura(foto.url)} alt="Comprobante de pago" loading="lazy" /></a>
-                    </li>
-                  ))}
-                </ul>
+                <VisorComprobantes fotos={confirmTarget.recibo.comprobantes} />
               </div>
             )}
           </div>

@@ -106,7 +106,9 @@ describe('Recibos de caja: número automático y fotos del comprobante', () => {
     pagina();
     fireEvent.click((await screen.findAllByRole('button', { name: 'Comprobantes del recibo 10100' }))[0]);
     const dialogo = screen.getByRole('dialog', { name: 'Fotos del recibo 10100' });
-    expect(within(dialogo).getByAltText('Comprobante del recibo 10100')).toHaveAttribute('src', expect.stringContaining('w_320'));
+    // (2026-12-10) Se ve completa y nítida, para leer el pago sin abrirla.
+    expect(within(dialogo).getByAltText('Comprobante del recibo 10100')).toHaveAttribute('src', expect.stringContaining('w_1400'));
+    expect(within(dialogo).getByRole('link', { name: /Abrir original/ })).toHaveAttribute('href', FOTO);
     expect(within(dialogo).queryByRole('button', { name: 'Quitar esta foto del recibo' })).not.toBeInTheDocument();
     expect(within(dialogo).getByRole('button', { name: /Agregar otra foto|Adjuntar foto/ })).toBeInTheDocument();
   });
@@ -165,19 +167,49 @@ describe('Recibos impresos para llenar a mano (2026-12-07)', () => {
     }));
   });
 
-  it('pide el número, queda a nombre del asesor y muestra la hoja con original y copia', async () => {
+  it('la hoja nueva se ve sin número y el número se asigna solo al imprimirla (2026-12-10)', async () => {
     API.post.mockResolvedValue({ data: hoja });
+    pagina({ id: 7, role: 'vendedor', first_name: 'Ana', last_name: '<Ruiz>', telefono: '300 123 4567' });
+    fireEvent.click(await screen.findByRole('button', { name: /Imprimir RC/ }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Recibo de caja para llenar a mano' });
+    const frame = within(dialogo).getByTitle('Vista previa del recibo');
+    const borrador = frame.getAttribute('srcdoc');
+    expect(borrador).toContain('No. ———');
+    expect(borrador).toContain('Original · Cliente');
+    expect(borrador).toContain('Copia · Lottus');
+    expect(borrador).toContain('Recibió: Ana &lt;Ruiz&gt;'); // el nombre va escapado
+    expect(borrador).not.toContain('<Ruiz>');
+    expect(within(dialogo).getByText(/El número se asigna al imprimir/)).toBeInTheDocument();
+    expect(API.post).not.toHaveBeenCalled(); // abrirla no gasta ningún número
+
+    const imprimir = vi.fn();
+    frame.contentWindow.print = imprimir;
+    fireEvent.load(frame);
+    const boton = within(dialogo).getByRole('button', { name: 'Imprimir' });
+    await waitFor(() => expect(boton).toBeEnabled());
+    fireEvent.click(boton);
+    fireEvent.click(await screen.findByRole('button', { name: /En esta computadora/ }));
+    await waitFor(() => expect(API.post).toHaveBeenCalledWith('/recibos-caja/impresos/crear/', {}, { headers: { 'Idempotency-Key': expect.any(String) } }));
+    const conNumero = await screen.findByRole('dialog', { name: 'Recibo de caja No. 10123' });
+    expect(within(conNumero).getByTitle('Vista previa del recibo').getAttribute('srcdoc')).toContain('No. 10123');
+    expect(imprimir).not.toHaveBeenCalled(); // se imprime cuando la hoja ya trae su número
+    fireEvent.load(within(conNumero).getByTitle('Vista previa del recibo'));
+    await waitFor(() => expect(imprimir).toHaveBeenCalledTimes(1));
+
+    // Reimprimir desde la misma ventana usa el mismo número.
+    fireEvent.click(within(conNumero).getByRole('button', { name: 'Imprimir' }));
+    fireEvent.click(await screen.findByRole('button', { name: /En esta computadora/ }));
+    await waitFor(() => expect(imprimir).toHaveBeenCalledTimes(2));
+    expect(API.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('cerrar la hoja nueva sin imprimir no pide número', async () => {
     conUsuario();
     fireEvent.click(await screen.findByRole('button', { name: /Imprimir RC/ }));
-    await waitFor(() => expect(API.post).toHaveBeenCalledWith('/recibos-caja/impresos/crear/', {}, { headers: { 'Idempotency-Key': expect.any(String) } }));
-    const dialogo = await screen.findByRole('dialog', { name: 'Recibo de caja No. 10123' });
-    const hojaHtml = within(dialogo).getByTitle('Vista previa del recibo').getAttribute('srcdoc');
-    expect(hojaHtml).toContain('No. 10123');
-    expect(hojaHtml).toContain('Original · Cliente');
-    expect(hojaHtml).toContain('Copia · Lottus');
-    expect(hojaHtml).toContain('Recibió: Ana &lt;Ruiz&gt;'); // el nombre va escapado
-    expect(hojaHtml).not.toContain('<Ruiz>');
-    expect(within(dialogo).getByRole('button', { name: 'Imprimir' })).toBeInTheDocument();
+    const dialogo = await screen.findByRole('dialog', { name: 'Recibo de caja para llenar a mano' });
+    fireEvent.click(within(dialogo).getAllByRole('button', { name: 'Cerrar' }).at(-1));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Recibo de caja para llenar a mano' })).not.toBeInTheDocument());
+    expect(API.post).not.toHaveBeenCalled();
   });
 
   it('el rol vendedor imprime sin «Crear recibo»; otros roles lo necesitan', async () => {

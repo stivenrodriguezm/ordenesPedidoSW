@@ -9,7 +9,11 @@ import { AppContext, usePermissions } from "../AppContext";
 import AppNotification from '../components/AppNotification';
 import { PageHeader, Button, Modal } from '../components/ui';
 import { mensajeDeError } from '../services/errores';
+import { normalizarBusqueda } from '../utils/consultaPrecios';
 import DuplicarReferencia from './listaprecios/DuplicarReferencia';
+
+// Coincidencias del buscador de subcategorías del formulario (las demás no se muestran).
+const MAX_COINCIDENCIAS = 15;
 
 // ─── Inline notification helper ───────────────────────────────────────────────
 const InlineNotif = ({ message, type }) => {
@@ -419,8 +423,10 @@ const ReferenciaModal = ({ isOpen, onClose, onSave, proveedores, referencia, isL
   const [proveedorId, setProveedorId] = useState('');
   const [categoriasSelected, setCategoriasSelected] = useState([]);
   const [subcategoriasSelected, setSubcategoriasSelected] = useState([]);
+  const [buscarSub, setBuscarSub] = useState('');
 
   useEffect(() => {
+    setBuscarSub('');
     if (referencia) {
       setNombre(referencia.nombre || '');
       setProveedorId(referencia.proveedor || '');
@@ -470,6 +476,17 @@ const ReferenciaModal = ({ isOpen, onClose, onSave, proveedores, referencia, isL
   const availableSubcategories = agruparSubcategorias(subcategorias.filter(sub =>
     categoriasSelected.includes(sub.categoria)
   ), subcategoriasSelected);
+
+  // (2026-12-10) Arriba solo las de la referencia; las del catálogo se buscan por nombre. Antes salían
+  // todas como botones (unas 130 en Comedor y Sala) y cada una marcada se copiaba a la referencia:
+  // así Qatar recibió 132 el 2026-12-05.
+  const elegidas = subcategorias.filter(sub => subcategoriasSelected.includes(sub.id));
+  const q = normalizarBusqueda(buscarSub);
+  const coincidencias = q ? availableSubcategories
+    .filter(sub => !sub.ids.some(id => subcategoriasSelected.includes(id)) && normalizarBusqueda(sub.nombre).includes(q))
+    .slice(0, MAX_COINCIDENCIAS) : [];
+  const nuevas = referencia ? subcategoriasSelected.filter(id => !(referencia.subcategorias || []).includes(id)).length : 0;
+  const agregar = (sub) => { handleToggleSubcategory(sub); setBuscarSub(''); };
 
   return (
     <Modal
@@ -532,24 +549,35 @@ const ReferenciaModal = ({ isOpen, onClose, onSave, proveedores, referencia, isL
           <label className="ds-label">Subcategorías</label>
           {categoriasSelected.length === 0 ? (
             <p className="ds-field__hint">Seleccione al menos una categoría para ver subcategorías.</p>
-          ) : availableSubcategories.length === 0 ? (
-            <p className="ds-field__hint">No hay subcategorías registradas para las categorías seleccionadas.</p>
           ) : (
-            <div className="multi-chips-selector">
-              {availableSubcategories.map((sub) => {
-                const isSelected = sub.ids.some(id => subcategoriasSelected.includes(id));
-                return (
-                  <button
-                    type="button"
-                    key={sub.id}
-                    className={`interactive-chip ${isSelected ? 'interactive-chip--selected' : ''}`}
-                    onClick={() => handleToggleSubcategory(sub)}
-                  >
-                    {sub.nombre}
-                  </button>
-                );
-              })}
-            </div>
+            <>
+              {elegidas.length > 0 ? (
+                <div className="multi-chips-selector" aria-label="Subcategorías de la referencia">
+                  {elegidas.map((sub) => (
+                    <button type="button" key={sub.id} className="interactive-chip interactive-chip--selected" title="Quitar de la referencia"
+                      aria-label={`Quitar ${sub.nombre}`} onClick={() => setSubcategoriasSelected(prev => prev.filter(id => id !== sub.id))}>
+                      {sub.nombre} <FaTimes className="ref-chip-quitar" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              ) : <p className="ds-field__hint">Todavía no tiene subcategorías.</p>}
+              <div className="ref-sub-buscar">
+                <FaSearch aria-hidden="true" />
+                <input className="ds-input" type="search" aria-label="Buscar subcategoría para agregar" placeholder="Buscar una subcategoría para agregar…"
+                  value={buscarSub} onChange={(e) => setBuscarSub(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (coincidencias.length === 1) agregar(coincidencias[0]); } }} />
+              </div>
+              {q && (coincidencias.length ? (
+                <div className="multi-chips-selector">
+                  {coincidencias.map((sub) => (
+                    <button type="button" key={sub.id} className="interactive-chip" onClick={() => agregar(sub)}>
+                      <FaPlus className="ref-chip-agregar" aria-hidden="true" /> {sub.nombre}
+                    </button>
+                  ))}
+                </div>
+              ) : <p className="ds-field__hint">Ninguna coincide. Para crear una, usa «Subcategorías» arriba o «+ Subcategoría» en Administrar lista.</p>)}
+              {nuevas > 0 && <p className="ds-field__hint">{nuevas === 1 ? '1 nueva' : `${nuevas} nuevas`}: cada una queda solo para esta referencia.</p>}
+            </>
           )}
         </div>
       </form>

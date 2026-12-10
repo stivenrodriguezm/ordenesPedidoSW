@@ -17,7 +17,7 @@ const diasDesde = (iso) => Math.floor((Date.now() - new Date(iso).getTime()) / 8
  * ventas, todas. Las de más de 3 días se marcan para que no se olviden.
  */
 export default function RecibosImpresos({
-  hojas, usuarioId, puedeCrear, puedeDigitalizar, puedeEditar, imprimiendo, onImprimirNueva, onReimprimir, onDigitalizar, onCambio, onClose,
+  hojas, usuarioId, puedeCrear, puedeDigitalizar, puedeEditar, onImprimirNueva, onReimprimir, onDigitalizar, onCambio, onClose,
 }) {
   const [anulando, setAnulando] = useState(null); // { numero, motivo }
   const [enviando, setEnviando] = useState(false);
@@ -41,7 +41,7 @@ export default function RecibosImpresos({
     <Modal open onClose={onClose} title="Recibos impresos por digitalizar" size="md" className="rci-lista-modal"
       footer={<>
         <Button variant="secondary" onClick={onClose}>Cerrar</Button>
-        {puedeCrear && <Button icon={FaPrint} onClick={onImprimirNueva} loading={imprimiendo}>Imprimir recibo nuevo</Button>}
+        {puedeCrear && <Button icon={FaPrint} onClick={onImprimirNueva}>Imprimir recibo nuevo</Button>}
       </>}>
       <p className="rci-lista__nota">
         Hojas con número que se imprimieron para llenar a mano. Digitalízalas con su número cuando recibas el pago,
@@ -101,7 +101,6 @@ RecibosImpresos.propTypes = {
   puedeCrear: PropTypes.bool,
   puedeDigitalizar: PropTypes.bool,
   puedeEditar: PropTypes.bool,
-  imprimiendo: PropTypes.bool,
   onImprimirNueva: PropTypes.func,
   onReimprimir: PropTypes.func.isRequired,
   onDigitalizar: PropTypes.func.isRequired,

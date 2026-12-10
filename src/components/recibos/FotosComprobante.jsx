@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FaCamera, FaTimes, FaSpinner, FaExternalLinkAlt } from 'react-icons/fa';
 import API from '../../services/api';
-import { MAX_FOTOS, miniatura, subirComprobante } from '../../utils/comprobantesRecibo';
+import { MAX_FOTOS, miniatura, subirComprobante, vistaGrande } from '../../utils/comprobantesRecibo';
 import { useDialogo } from '../../hooks/useDialogo';
 import './FotosComprobante.css';
 
@@ -64,6 +64,42 @@ export function AdjuntarComprobantes({ urls, onChange, onSubiendo, maximo = MAX_
   );
 }
 
+/**
+ * (2026-12-10) Comprobantes grandes y completos, sin recortar, para leer los datos del pago sin
+ * abrir la foto. Con varias, las miniaturas de abajo cambian la que se ve. `onQuitar(foto)`: opcional.
+ */
+export function VisorComprobantes({ fotos, alt = 'Comprobante de pago', onQuitar }) {
+  const [actual, setActual] = useState(0);
+  const i = Math.min(actual, fotos.length - 1);
+  const foto = fotos[i];
+  if (!foto) return null;
+  return (
+    <div className="fc-visor">
+      <a className="fc-visor__grande" href={foto.url} target="_blank" rel="noreferrer" title="Abrir la foto original">
+        <img src={vistaGrande(foto.url)} alt={fotos.length > 1 ? `${alt} ${i + 1} de ${fotos.length}` : alt} />
+      </a>
+      <div className="fc-visor__pie">
+        <span>{[fotos.length > 1 && `${i + 1} de ${fotos.length}`, foto.subido_por_nombre && `Subida por ${foto.subido_por_nombre}`].filter(Boolean).join(' · ')}</span>
+        <span className="fc-visor__acciones">
+          <a href={foto.url} target="_blank" rel="noreferrer"><FaExternalLinkAlt aria-hidden="true" /> Abrir original</a>
+          {onQuitar && <button type="button" onClick={() => onQuitar(foto)} aria-label="Quitar esta foto del recibo"><FaTimes aria-hidden="true" /> Quitar</button>}
+        </span>
+      </div>
+      {fotos.length > 1 && (
+        <ul className="fc-visor__miniaturas">
+          {fotos.map((f, k) => (
+            <li key={f.id ?? f.url}>
+              <button type="button" aria-pressed={k === i} aria-label={`Ver el comprobante ${k + 1}`} onClick={() => setActual(k)}>
+                <img src={miniatura(f.url)} alt="" loading="lazy" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Fotos de un recibo ya guardado: verlas, agregar más (crear/editar recibos) y quitar (editar). */
 export function FotosReciboModal({ recibo, onClose, onActualizado, puedeAgregar, puedeQuitar }) {
   const [nuevas, setNuevas] = useState([]);
@@ -111,17 +147,9 @@ export function FotosReciboModal({ recibo, onClose, onActualizado, puedeAgregar,
           <button type="button" className="lottus-close-btn" onClick={onClose} aria-label="Cerrar" data-dialogo-cerrar="">×</button>
         </div>
         <div className="lottus-modal-form">
-          {fotos.length > 0 ? (
-            <ul className="fc-grid fc-grid--grande">
-              {fotos.map((foto) => (
-                <li key={foto.id} className="fc-item">
-                  <a href={foto.url} target="_blank" rel="noreferrer" title="Ver la foto completa"><img src={miniatura(foto.url)} alt={`Comprobante del recibo ${recibo.id}`} loading="lazy" /></a>
-                  <span className="fc-pie">{foto.subido_por_nombre || ''}<a href={foto.url} target="_blank" rel="noreferrer" aria-label="Abrir la foto"><FaExternalLinkAlt /></a></span>
-                  {puedeQuitar && <button type="button" className="fc-quitar" aria-label="Quitar esta foto del recibo" title="Quitar esta foto" onClick={() => quitar(foto)}><FaTimes /></button>}
-                </li>
-              ))}
-            </ul>
-          ) : <p className="fc-vacio">Este recibo no tiene fotos.</p>}
+          {fotos.length > 0
+            ? <VisorComprobantes fotos={fotos} alt={`Comprobante del recibo ${recibo.id}`} onQuitar={puedeQuitar ? quitar : undefined} />
+            : <p className="fc-vacio">Este recibo no tiene fotos.</p>}
           {puedeAgregar && <AdjuntarComprobantes urls={nuevas} onChange={setNuevas} onSubiendo={setSubiendo} maximo={MAX_FOTOS - fotos.length} deshabilitado={guardando} />}
           {error && <p className="fc-error" role="alert">{error}</p>}
           <div className="lottus-modal-actions">

@@ -394,6 +394,24 @@
     box-shadow: 0 6px 8px -1px var(--accent-ring);
 }
 
+/* (2026-12-10) Formulario: buscar una subcategoría del catálogo para agregarla. */
+.ref-sub-buscar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin-top: 0.25rem;
+}
+.ref-sub-buscar svg {
+    position: absolute;
+    left: 0.7rem;
+    color: var(--gray-400);
+    font-size: 0.8rem;
+    pointer-events: none;
+}
+.ref-sub-buscar .ds-input { padding-left: 2rem; }
+.ref-chip-quitar { margin-left: 0.35rem; font-size: 0.65rem; opacity: 0.8; }
+.ref-chip-agregar { margin-right: 0.3rem; font-size: 0.65rem; }
+
 /* ==========================================================================
    Subcategorías Modal Styles (Premium design)
    ========================================================================== */
